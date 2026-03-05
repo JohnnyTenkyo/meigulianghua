@@ -1,17 +1,7 @@
-import { int, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
+import { int, mysqlEnum, mysqlTable, text, timestamp, varchar, decimal, bigint, json, float } from "drizzle-orm/mysql-core";
 
-/**
- * Core user table backing auth flow.
- * Extend this file with additional tables as your product grows.
- * Columns use camelCase to match both database fields and generated types.
- */
 export const users = mysqlTable("users", {
-  /**
-   * Surrogate primary key. Auto-incremented numeric value managed by the database.
-   * Use this for relations between tables.
-   */
   id: int("id").autoincrement().primaryKey(),
-  /** Manus OAuth identifier (openId) returned from the OAuth callback. Unique per user. */
   openId: varchar("openId", { length: 64 }).notNull().unique(),
   name: text("name"),
   email: varchar("email", { length: 320 }),
@@ -25,4 +15,68 @@ export const users = mysqlTable("users", {
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
 
-// TODO: Add your tables here
+/**
+ * 回测任务表
+ */
+export const backtestJobs = mysqlTable("backtest_jobs", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: varchar("name", { length: 128 }).notNull(),
+  // 策略参数
+  strategy: mysqlEnum("strategy", ["classic", "aggressive", "conservative", "custom"]).default("classic").notNull(),
+  buyThreshold: decimal("buyThreshold", { precision: 5, scale: 2 }).default("60.00").notNull(),
+  sellThreshold: decimal("sellThreshold", { precision: 5, scale: 2 }).default("40.00").notNull(),
+  // 时间范围
+  startDate: varchar("startDate", { length: 12 }).notNull(), // YYYY-MM-DD
+  endDate: varchar("endDate", { length: 12 }).notNull(),
+  // 市值筛选
+  marketCapFilter: mysqlEnum("marketCapFilter", ["all", "1b", "10b", "100b", "500b"]).default("all").notNull(),
+  // 初始资金
+  initialCapital: decimal("initialCapital", { precision: 16, scale: 2 }).default("100000.00").notNull(),
+  // 每笔仓位比例 (%)
+  positionSize: decimal("positionSize", { precision: 5, scale: 2 }).default("10.00").notNull(),
+  // 状态
+  status: mysqlEnum("status", ["pending", "running", "completed", "failed"]).default("pending").notNull(),
+  progress: int("progress").default(0).notNull(), // 0-100
+  errorMessage: text("errorMessage"),
+  // 结果摘要
+  totalReturn: decimal("totalReturn", { precision: 10, scale: 4 }),
+  maxDrawdown: decimal("maxDrawdown", { precision: 10, scale: 4 }),
+  winRate: decimal("winRate", { precision: 10, scale: 4 }),
+  sharpeRatio: decimal("sharpeRatio", { precision: 10, scale: 4 }),
+  totalTrades: int("totalTrades"),
+  benchmarkReturn: decimal("benchmarkReturn", { precision: 10, scale: 4 }), // SPY
+  // 完整结果 JSON
+  equityCurve: text("equityCurve"), // JSON array of {date, value, benchmark}
+  stocksScanned: int("stocksScanned").default(0),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type BacktestJob = typeof backtestJobs.$inferSelect;
+export type InsertBacktestJob = typeof backtestJobs.$inferInsert;
+
+/**
+ * 回测交易记录表
+ */
+export const backtestTrades = mysqlTable("backtest_trades", {
+  id: int("id").autoincrement().primaryKey(),
+  jobId: int("jobId").notNull().references(() => backtestJobs.id, { onDelete: "cascade" }),
+  symbol: varchar("symbol", { length: 20 }).notNull(),
+  buyDate: varchar("buyDate", { length: 12 }).notNull(),
+  buyPrice: decimal("buyPrice", { precision: 16, scale: 4 }).notNull(),
+  buyScore: decimal("buyScore", { precision: 6, scale: 2 }),
+  sellDate: varchar("sellDate", { length: 12 }),
+  sellPrice: decimal("sellPrice", { precision: 16, scale: 4 }),
+  sellScore: decimal("sellScore", { precision: 6, scale: 2 }),
+  quantity: decimal("quantity", { precision: 16, scale: 4 }).notNull(),
+  investAmount: decimal("investAmount", { precision: 16, scale: 2 }).notNull(),
+  pnl: decimal("pnl", { precision: 16, scale: 2 }),
+  pnlPercent: decimal("pnlPercent", { precision: 10, scale: 4 }),
+  holdingDays: int("holdingDays"),
+  status: mysqlEnum("status", ["open", "closed"]).default("open").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type BacktestTrade = typeof backtestTrades.$inferSelect;
+export type InsertBacktestTrade = typeof backtestTrades.$inferInsert;
