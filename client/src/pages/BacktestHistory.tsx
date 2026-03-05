@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Link } from 'wouter';
 import Layout from '@/components/Layout';
 import { trpc } from '@/lib/trpc';
@@ -8,7 +8,7 @@ import { useAuth } from '@/_core/hooks/useAuth';
 import { getLoginUrl } from '@/const';
 import {
   PlusCircle, Trash2, ExternalLink, TrendingUp, TrendingDown,
-  Clock, CheckCircle2, AlertTriangle, RefreshCw, BarChart2
+  Clock, CheckCircle2, AlertTriangle, RefreshCw, BarChart2, GitCompare
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -43,8 +43,36 @@ const STRATEGY_LABELS: Record<string, string> = {
 export default function BacktestHistory() {
   const { isAuthenticated } = useAuth();
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const prevStatusRef = useRef<Record<number, string>>({});
 
-  const listQuery = trpc.backtest.list.useQuery(undefined, { enabled: isAuthenticated });
+  // 有运行中的任务时，每 5 秒轮询一次
+  const hasRunning = Object.values(prevStatusRef.current).some(s => s === 'running' || s === 'pending');
+  const listQuery = trpc.backtest.list.useQuery(undefined, {
+    enabled: isAuthenticated,
+    refetchInterval: hasRunning ? 5000 : false,
+    refetchIntervalInBackground: true,
+  });
+
+  // 监听任务状态变化，完成时提示
+  useEffect(() => {
+    const jobs = listQuery.data ?? [];
+    jobs.forEach((job: any) => {
+      const prev = prevStatusRef.current[job.id];
+      if (prev && prev !== 'completed' && job.status === 'completed') {
+        toast.success(`回测「${job.name}」已完成！点击查看报告`, {
+          duration: 8000,
+          action: {
+            label: '查看报告',
+            onClick: () => window.location.href = `/backtest/${job.id}`,
+          },
+        });
+      }
+      if (prev && prev !== 'failed' && job.status === 'failed') {
+        toast.error(`回测「${job.name}」失败，请重新创建`);
+      }
+      prevStatusRef.current[job.id] = job.status;
+    });
+  }, [listQuery.data]);
   const deleteJob = trpc.backtest.delete.useMutation({
     onSuccess: () => {
       toast.success('回测记录已删除');
@@ -217,6 +245,14 @@ export default function BacktestHistory() {
 
                   {/* 右侧操作 */}
                   <div className="flex items-center gap-2 sm:shrink-0">
+                    {isCompleted && (
+                      <Link href="/compare">
+                        <Button variant="outline" size="sm" className="gap-1.5 text-xs">
+                          <GitCompare className="w-3 h-3" />
+                          对比
+                        </Button>
+                      </Link>
+                    )}
                     <Link href={`/backtest/${job.id}`}>
                       <Button variant="outline" size="sm" className="gap-1.5 text-xs">
                         <ExternalLink className="w-3 h-3" />

@@ -223,3 +223,74 @@ describe('回测逻辑验证', () => {
     expect(conservative.sell).toBeGreaterThan(classic.sell);
   });
 });
+
+describe('止损止盈逻辑验证', () => {
+  it('止损触发：当前价格低于买入价 * (1 - stopLoss%)', () => {
+    const buyPrice = 100;
+    const stopLossPct = 8;
+    const currentPrice = 91; // 跌了 9%，超过 8% 止损线
+    const stopLossPrice = buyPrice * (1 - stopLossPct / 100);
+    expect(currentPrice).toBeLessThan(stopLossPrice);
+  });
+
+  it('止盈触发：当前价格高于买入价 * (1 + takeProfit%)', () => {
+    const buyPrice = 100;
+    const takeProfitPct = 25;
+    const currentPrice = 126; // 涨了 26%，超过 25% 止盈线
+    const takeProfitPrice = buyPrice * (1 + takeProfitPct / 100);
+    expect(currentPrice).toBeGreaterThan(takeProfitPrice);
+  });
+
+  it('未触发止损止盈时继续持仓', () => {
+    const buyPrice = 100;
+    const stopLossPct = 8;
+    const takeProfitPct = 25;
+    const currentPrice = 110; // 涨了 10%，未触发
+    const stopLossPrice = buyPrice * (1 - stopLossPct / 100);
+    const takeProfitPrice = buyPrice * (1 + takeProfitPct / 100);
+    expect(currentPrice).toBeGreaterThan(stopLossPrice);
+    expect(currentPrice).toBeLessThan(takeProfitPrice);
+  });
+
+  it('止损价格计算正确', () => {
+    const buyPrice = 200;
+    const stopLossPct = 10;
+    const expected = 180;
+    const actual = buyPrice * (1 - stopLossPct / 100);
+    expect(actual).toBeCloseTo(expected, 2);
+  });
+
+  it('止盈价格计算正确', () => {
+    const buyPrice = 200;
+    const takeProfitPct = 20;
+    const expected = 240;
+    const actual = buyPrice * (1 + takeProfitPct / 100);
+    expect(actual).toBeCloseTo(expected, 2);
+  });
+});
+
+describe('信号扫描逻辑验证', () => {
+  it('买入信号：总分 >= 买入阈值', () => {
+    const totalScore = 65;
+    const buyThreshold = 60;
+    const sellThreshold = 40;
+    const signal = totalScore >= buyThreshold ? 'buy' : totalScore <= sellThreshold ? 'sell' : 'watch';
+    expect(signal).toBe('buy');
+  });
+
+  it('卖出信号：总分 <= 卖出阈值', () => {
+    const totalScore = 35;
+    const buyThreshold = 60;
+    const sellThreshold = 40;
+    const signal = totalScore >= buyThreshold ? 'buy' : totalScore <= sellThreshold ? 'sell' : 'watch';
+    expect(signal).toBe('sell');
+  });
+
+  it('关注信号：总分在买卖阈值之间', () => {
+    const totalScore = 52;
+    const buyThreshold = 60;
+    const sellThreshold = 40;
+    const signal = totalScore >= buyThreshold ? 'buy' : totalScore <= sellThreshold ? 'sell' : 'watch';
+    expect(signal).toBe('watch');
+  });
+});

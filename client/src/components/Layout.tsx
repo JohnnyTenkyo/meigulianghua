@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import {
   BarChart2, History, Database, PlusCircle, TrendingUp,
-  LogIn, LogOut, User, KeyRound, ChevronDown, Menu, X
+  LogIn, LogOut, User, KeyRound, ChevronDown, Menu, X, Scan, GitCompare
 } from 'lucide-react';
 import { useAuth } from '@/_core/hooks/useAuth';
 import { Button } from '@/components/ui/button';
@@ -24,6 +24,8 @@ const NAV_ITEMS = [
   { href: '/', label: '首页', icon: TrendingUp },
   { href: '/backtest/new', label: '新建回测', icon: PlusCircle },
   { href: '/history', label: '回测历史', icon: History },
+  { href: '/signals', label: '今日信号', icon: Scan },
+  { href: '/compare', label: '回测对比', icon: GitCompare },
   { href: '/stocks', label: '股票池', icon: Database },
 ];
 

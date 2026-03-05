@@ -27,6 +27,8 @@ export interface BacktestConfig {
   marketCapFilter: MarketCapFilter;
   initialCapital: number;
   positionSize: number; // 每笔仓位比例 (%)
+  stopLoss?: number | null;   // 止损百分比，如 8 表示 -8%，null 表示不启用
+  takeProfit?: number | null; // 止盈百分比，如 25 表示 +25%，null 表示不启用
 }
 
 export interface EquityPoint {
@@ -51,6 +53,7 @@ export interface TradeRecord {
   pnlPercent?: number;
   holdingDays?: number;
   status: 'open' | 'closed';
+  sellReason?: string; // 卖出原因：评分卖出/止损/止盈
 }
 
 export interface BacktestResult {
@@ -274,8 +277,16 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
         const scoreResult = symScores?.get(date);
         if (!scoreResult) continue;
 
-        // 卖出条件：综合评分低于卖出阈值
-        if (scoreResult.totalScore < config.sellThreshold) {
+        // 卖出条件：综合评分低于卖出阈值，或触发止损/止盈
+        const currentPrice = scoreResult.price;
+        const costBasis = pos.avgCost;
+        const pnlPct = ((currentPrice - costBasis) / costBasis) * 100;
+
+        const hitStopLoss = config.stopLoss != null && pnlPct <= -Math.abs(config.stopLoss);
+        const hitTakeProfit = config.takeProfit != null && pnlPct >= Math.abs(config.takeProfit);
+        const hitScoreSell = scoreResult.totalScore < config.sellThreshold;
+
+        if (hitStopLoss || hitTakeProfit || hitScoreSell) {
           const sellPrice = scoreResult.price;
           const sellAmount = pos.quantity * sellPrice;
           cash += sellAmount;
@@ -285,6 +296,8 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
           const holdingDays = Math.floor(
             (new Date(date).getTime() - new Date(pos.buyDate).getTime()) / (1000 * 60 * 60 * 24)
           );
+
+          const sellReason = hitStopLoss ? `止损(-${config.stopLoss}%)` : hitTakeProfit ? `止盈(+${config.takeProfit}%)` : `评分卖出(${scoreResult.totalScore.toFixed(1)}分)`;
 
           trades.push({
             symbol: sym,
@@ -301,6 +314,7 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
             pnlPercent,
             holdingDays,
             status: 'closed',
+            sellReason,
           });
 
           positions.delete(sym);

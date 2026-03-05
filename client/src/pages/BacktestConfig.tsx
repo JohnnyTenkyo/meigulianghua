@@ -10,7 +10,8 @@ import { trpc } from '@/lib/trpc';
 import { useAuth } from '@/_core/hooks/useAuth';
 import { getLoginUrl } from '@/const';
 import { toast } from 'sonner';
-import { Zap, Info, TrendingUp, Shield, Flame, Settings2, ChevronRight, Database, Calendar, DollarSign } from 'lucide-react';
+import { Zap, Info, TrendingUp, Shield, Flame, Settings2, ChevronRight, Database, Calendar, DollarSign, Lock } from 'lucide-react';
+import { Switch } from '@/components/ui/switch';
 
 const STRATEGY_OPTIONS = [
   { value: 'classic', label: '经典策略', buy: 60, sell: 40, icon: TrendingUp, desc: '平衡风险与收益，适合大多数投资者', color: 'border-blue-500/50 bg-blue-500/5 hover:border-blue-500' },
@@ -44,12 +45,16 @@ export default function BacktestConfig() {
   const [marketCapFilter, setMarketCapFilter] = useState('all');
   const [initialCapital, setInitialCapital] = useState(100000);
   const [positionSize, setPositionSize] = useState(10);
+  const [enableStopLoss, setEnableStopLoss] = useState(false);
+  const [stopLoss, setStopLoss] = useState(8);
+  const [enableTakeProfit, setEnableTakeProfit] = useState(false);
+  const [takeProfit, setTakeProfit] = useState(25);
 
   const stockCount = trpc.stocks.count.useQuery({ marketCapFilter: marketCapFilter as any });
   const createBacktest = trpc.backtest.create.useMutation({
     onSuccess: (data) => {
-      toast.success('回测任务已创建，正在运行...');
-      navigate(`/backtest/${data.jobId}`);
+      toast.success('回测任务已在后台启动！可以继续浏览，完成后会自动提示。', { duration: 5000 });
+      navigate('/history');
     },
     onError: (err) => {
       toast.error(`创建失败: ${err.message}`);
@@ -88,6 +93,8 @@ export default function BacktestConfig() {
       marketCapFilter: marketCapFilter as any,
       initialCapital,
       positionSize,
+      stopLoss: enableStopLoss ? stopLoss : null,
+      takeProfit: enableTakeProfit ? takeProfit : null,
     });
   };
 
@@ -241,7 +248,93 @@ export default function BacktestConfig() {
               </div>
             </div>
 
-            {/* 市值筛选 */}
+            {/* 止损止盈 */}
+            <div className="p-5 rounded-lg border border-border bg-card">
+              <h2 className="font-semibold text-foreground mb-4 flex items-center gap-2">
+                <Lock className="w-4 h-4 text-primary" />
+                止损止盈
+                <span className="ml-auto text-xs text-muted-foreground font-normal">可选，不启用则仅用评分卖出</span>
+              </h2>
+              <div className="space-y-4">
+                {/* 止损 */}
+                <div className="p-3 rounded-lg border border-border bg-muted/20">
+                  <div className="flex items-center justify-between mb-3">
+                    <div>
+                      <p className="text-sm font-medium text-foreground">固定止损</p>
+                      <p className="text-xs text-muted-foreground">买入后跌幅达到阈值时自动卖出</p>
+                    </div>
+                    <Switch checked={enableStopLoss} onCheckedChange={setEnableStopLoss} />
+                  </div>
+                  {enableStopLoss && (
+                    <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <Label className="text-sm text-muted-foreground">止损百分比</Label>
+                        <span className="text-red-400 font-bold font-mono-num text-sm">-{stopLoss}%</span>
+                      </div>
+                      <Slider
+                        value={[stopLoss]}
+                        onValueChange={([v]) => setStopLoss(v)}
+                        min={2} max={30} step={1}
+                        className="w-full"
+                      />
+                      <div className="flex justify-between text-xs text-muted-foreground mt-1">
+                        <span>-2%（严格）</span><span>-30%（宽松）</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 mt-2">
+                        {[5, 8, 10, 15, 20].map(v => (
+                          <button key={v} onClick={() => setStopLoss(v)}
+                            className={`text-xs px-2 py-0.5 rounded border transition-colors ${
+                              stopLoss === v ? 'border-red-500 text-red-400 bg-red-500/10' : 'border-border text-muted-foreground hover:border-red-500/50'
+                            }`}>
+                            -{v}%
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* 止盈 */}
+                <div className="p-3 rounded-lg border border-border bg-muted/20">
+                  <div className="flex items-center justify-between mb-3">
+                    <div>
+                      <p className="text-sm font-medium text-foreground">目标止盈</p>
+                      <p className="text-xs text-muted-foreground">买入后涨幅达到阈值时自动卖出</p>
+                    </div>
+                    <Switch checked={enableTakeProfit} onCheckedChange={setEnableTakeProfit} />
+                  </div>
+                  {enableTakeProfit && (
+                    <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <Label className="text-sm text-muted-foreground">止盈百分比</Label>
+                        <span className="text-emerald-400 font-bold font-mono-num text-sm">+{takeProfit}%</span>
+                      </div>
+                      <Slider
+                        value={[takeProfit]}
+                        onValueChange={([v]) => setTakeProfit(v)}
+                        min={5} max={100} step={5}
+                        className="w-full"
+                      />
+                      <div className="flex justify-between text-xs text-muted-foreground mt-1">
+                        <span>+5%（保守）</span><span>+100%（进取）</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 mt-2">
+                        {[15, 20, 25, 30, 50].map(v => (
+                          <button key={v} onClick={() => setTakeProfit(v)}
+                            className={`text-xs px-2 py-0.5 rounded border transition-colors ${
+                              takeProfit === v ? 'border-emerald-500 text-emerald-400 bg-emerald-500/10' : 'border-border text-muted-foreground hover:border-emerald-500/50'
+                            }`}>
+                            +{v}%
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* 市値筛选 */}
             <div className="p-5 rounded-lg border border-border bg-card">
               <h2 className="font-semibold text-foreground mb-4 flex items-center gap-2">
                 <Database className="w-4 h-4 text-primary" />

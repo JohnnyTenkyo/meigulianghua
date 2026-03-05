@@ -10,6 +10,7 @@ import {
   getUserByUsername, createUser, updateUserPassword, updateLastSignedIn, getUserById,
 } from './db';
 import { runBacktest, STRATEGY_PRESETS } from './backtestEngine';
+import { scanSignals } from './signalScanner';
 import { UNIQUE_STOCK_POOL, filterByMarketCap } from '../shared/stockPool';
 import { fetchDailyPrices } from './yahooFinance';
 import bcrypt from 'bcryptjs';
@@ -182,6 +183,8 @@ export const appRouter = router({
         marketCapFilter: z.enum(['all', '1b', '10b', '100b', '500b']),
         initialCapital: z.number().min(1000).max(100000000),
         positionSize: z.number().min(1).max(100),
+        stopLoss: z.number().min(0.1).max(100).nullable().optional(),
+        takeProfit: z.number().min(0.1).max(1000).nullable().optional(),
       }))
       .mutation(async ({ ctx, input }) => {
         const result = await createBacktestJob({
@@ -195,6 +198,8 @@ export const appRouter = router({
           marketCapFilter: input.marketCapFilter,
           initialCapital: String(input.initialCapital),
           positionSize: String(input.positionSize),
+          stopLoss: input.stopLoss != null ? String(input.stopLoss) : null,
+          takeProfit: input.takeProfit != null ? String(input.takeProfit) : null,
           status: 'pending',
           progress: 0,
         });
@@ -214,6 +219,8 @@ export const appRouter = router({
               marketCapFilter: input.marketCapFilter,
               initialCapital: input.initialCapital,
               positionSize: input.positionSize,
+              stopLoss: input.stopLoss ?? null,
+              takeProfit: input.takeProfit ?? null,
             });
           } catch (err) {
             console.error(`[Backtest] Job ${jobId} failed:`, err);
@@ -266,6 +273,8 @@ export const appRouter = router({
             marketCapFilter: job.marketCapFilter,
             initialCapital: Number(job.initialCapital),
             positionSize: Number(job.positionSize),
+            stopLoss: job.stopLoss ? Number(job.stopLoss) : null,
+            takeProfit: job.takeProfit ? Number(job.takeProfit) : null,
             status: job.status,
             progress: job.progress,
             totalReturn: job.totalReturn ? Number(job.totalReturn) : null,
@@ -292,6 +301,7 @@ export const appRouter = router({
             pnlPercent: t.pnlPercent ? Number(t.pnlPercent) : null,
             holdingDays: t.holdingDays,
             status: t.status,
+            buySignals: t.buySignals,
           })),
           equityCurve,
         };
@@ -339,6 +349,60 @@ export const appRouter = router({
       .query(async ({ input }) => {
         const prices = await fetchDailyPrices('SPY', input.startDate, input.endDate);
         return prices;
+      }),
+  }),
+
+  // ===== 今日信号扫描 =====
+  signals: router({
+    scan: protectedProcedure
+      .input(z.object({
+        marketCapFilter: z.enum(['all', '1b', '10b', '100b', '500b']).default('all'),
+        buyThreshold: z.number().min(0).max(100).default(60),
+        sellThreshold: z.number().min(0).max(100).default(40),
+        maxStocks: z.number().min(10).max(100).default(60),
+      }))
+      .mutation(async ({ input }) => {
+        const result = await scanSignals({
+          marketCapFilter: input.marketCapFilter,
+          buyThreshold: input.buyThreshold,
+          sellThreshold: input.sellThreshold,
+          maxStocks: input.maxStocks,
+        });
+        return result;
+      }),
+  }),
+
+  // ===== 回测对比 =====
+  compare: router({
+    getMultiple: protectedProcedure
+      .input(z.object({ jobIds: z.array(z.number()).min(2).max(3) }))
+      .query(async ({ ctx, input }) => {
+        const results = await Promise.all(
+          input.jobIds.map(async (jobId) => {
+            const job = await getBacktestJobById(jobId);
+            if (!job || job.userId !== ctx.user.id) return null;
+            const equityCurve = job.equityCurve ? JSON.parse(job.equityCurve) : [];
+            return {
+              id: job.id,
+              name: job.name,
+              strategy: job.strategy,
+              startDate: job.startDate,
+              endDate: job.endDate,
+              totalReturn: job.totalReturn ? Number(job.totalReturn) : null,
+              maxDrawdown: job.maxDrawdown ? Number(job.maxDrawdown) : null,
+              winRate: job.winRate ? Number(job.winRate) : null,
+              sharpeRatio: job.sharpeRatio ? Number(job.sharpeRatio) : null,
+              totalTrades: job.totalTrades,
+              benchmarkReturn: job.benchmarkReturn ? Number(job.benchmarkReturn) : null,
+              buyThreshold: Number(job.buyThreshold),
+              sellThreshold: Number(job.sellThreshold),
+              stopLoss: job.stopLoss ? Number(job.stopLoss) : null,
+              takeProfit: job.takeProfit ? Number(job.takeProfit) : null,
+              equityCurve,
+            };
+          })
+        );
+        return results.filter(Boolean);
       }),
   }),
 });

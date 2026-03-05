@@ -39,6 +39,9 @@ export const backtestJobs = mysqlTable("backtest_jobs", {
   initialCapital: decimal("initialCapital", { precision: 16, scale: 2 }).default("100000.00").notNull(),
   // 每笔仓位比例 (%)
   positionSize: decimal("positionSize", { precision: 5, scale: 2 }).default("10.00").notNull(),
+  // 止损止盈参数（可选，null 表示不启用）
+  stopLoss: decimal("stopLoss", { precision: 6, scale: 2 }),   // 止损百分比，如 8.00 表示 -8%
+  takeProfit: decimal("takeProfit", { precision: 6, scale: 2 }), // 止盈百分比，如 25.00 表示 +25%
   // 状态
   status: mysqlEnum("status", ["pending", "running", "completed", "failed"]).default("pending").notNull(),
   progress: int("progress").default(0).notNull(),

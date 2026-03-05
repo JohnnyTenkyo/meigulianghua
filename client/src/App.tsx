@@ -12,6 +12,8 @@ import StockPool from "./pages/StockPool";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import ChangePassword from "./pages/ChangePassword";
+import SignalScanner from "./pages/SignalScanner";
+import BacktestCompare from "./pages/BacktestCompare";
 
 function Router() {
   return (
@@ -24,6 +26,8 @@ function Router() {
       <Route path="/backtest/:id" component={BacktestResult} />
       <Route path="/history" component={BacktestHistory} />
       <Route path="/stocks" component={StockPool} />
+      <Route path="/signals" component={SignalScanner} />
+      <Route path="/compare" component={BacktestCompare} />
       <Route path="/404" component={NotFound} />
       <Route component={NotFound} />
     </Switch>
