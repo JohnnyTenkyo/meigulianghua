@@ -302,8 +302,24 @@ export const appRouter = router({
             holdingDays: t.holdingDays,
             status: t.status,
             buySignals: t.buySignals,
+            sellReason: (t as any).sellReason ?? null,
           })),
           equityCurve,
+          // 汇总统计
+          summary: {
+            totalReturnAmount: job.totalReturn && job.initialCapital
+              ? Number(job.initialCapital) * (Number(job.totalReturn) / 100)
+              : null,
+            totalFees: trades.reduce((sum, t) => {
+              // 估算费用：每笔交易估算佣金+平台费
+              const qty = Number(t.quantity);
+              const buyAmt = Number(t.investAmount);
+              const sellAmt = t.sellPrice ? qty * Number(t.sellPrice) : 0;
+              const buyFees = Math.min(qty * 0.0039, buyAmt * 0.005) + Math.min(Math.max(qty * 0.004, 1), buyAmt * 0.005);
+              const sellFees = sellAmt > 0 ? Math.min(qty * 0.0039, sellAmt * 0.005) + Math.min(Math.max(qty * 0.004, 1), sellAmt * 0.005) : 0;
+              return sum + buyFees + sellFees;
+            }, 0),
+          },
         };
       }),
 

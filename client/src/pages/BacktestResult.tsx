@@ -314,10 +314,17 @@ export default function BacktestResult() {
                 color="bg-cyan-500/10 text-cyan-400"
               />
               <StatCard
+                label="总收益金额"
+                value={result.job.totalReturn != null ? `${(result.job.totalReturn ?? 0) >= 0 ? '+' : ''}$${Math.abs(result.job.initialCapital * (result.job.totalReturn ?? 0) / 100).toLocaleString('en-US', {minimumFractionDigits: 0, maximumFractionDigits: 0})}` : '-'}
+                sub={`初始 $${result.job.initialCapital.toLocaleString()}`}
+                icon={DollarSign}
+                color={(result.job.totalReturn ?? 0) >= 0 ? 'bg-emerald-500/10 text-emerald-400' : 'bg-red-500/10 text-red-400'}
+              />
+              <StatCard
                 label="扫描股票"
                 value={String(result.job.stocksScanned ?? 0)}
                 sub="有效数据股票"
-                icon={DollarSign}
+                icon={BarChart2}
                 color="bg-muted text-muted-foreground"
               />
             </div>
@@ -425,6 +432,7 @@ export default function BacktestResult() {
                     <h3 className="text-xs text-muted-foreground uppercase tracking-wide">收益指标</h3>
                     {[
                       { label: '总收益率', value: fmtPct(result.job.totalReturn), color: colorClass(result.job.totalReturn) },
+                      { label: '总收益金额', value: result.job.totalReturn != null ? `${(result.job.totalReturn ?? 0) >= 0 ? '+' : ''}$${(result.job.initialCapital * (result.job.totalReturn ?? 0) / 100).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : '-', color: colorClass(result.job.totalReturn) },
                       { label: 'SPY基准收益', value: fmtPct(result.job.benchmarkReturn), color: 'text-blue-400' },
                       { label: '超额收益 (Alpha)', value: fmtPct((result.job.totalReturn ?? 0) - (result.job.benchmarkReturn ?? 0)), color: colorClass((result.job.totalReturn ?? 0) - (result.job.benchmarkReturn ?? 0)) },
                       { label: '最大回撤', value: `-${result.job.maxDrawdown?.toFixed(2) ?? '-'}%`, color: 'text-orange-400' },
@@ -446,6 +454,7 @@ export default function BacktestResult() {
                       { label: '扫描股票数', value: String(result.job.stocksScanned ?? 0) },
                       { label: '回测时间段', value: `${result.job.startDate} ~ ${result.job.endDate}` },
                       { label: '初始资金', value: `$${result.job.initialCapital.toLocaleString()}` },
+                      { label: '估算总费用', value: (() => { const fees = result.trades.reduce((s, t) => { const qty = t.quantity; const ba = t.investAmount; const sa = t.sellPrice ? qty * t.sellPrice : 0; const bf = Math.min(qty*0.0039, ba*0.005) + Math.min(Math.max(qty*0.004, 1), ba*0.005); const sf = sa > 0 ? Math.min(qty*0.0039, sa*0.005) + Math.min(Math.max(qty*0.004, 1), sa*0.005) : 0; return s + bf + sf; }, 0); return `$${fees.toFixed(2)}`; })() },
                     ].map((row, i) => (
                       <div key={i} className="flex items-center justify-between py-2 border-b border-border/50">
                         <span className="text-sm text-muted-foreground">{row.label}</span>
@@ -493,6 +502,8 @@ export default function BacktestResult() {
                           { key: null, label: '投入金额' },
                           { key: null, label: '盈亏金额' },
                           { key: 'pnlPercent', label: '收益率' },
+                          { key: null, label: '卖出原因' },
+                          { key: null, label: '费用' },
                           { key: null, label: '状态' },
                         ].map((col, i) => (
                           <th
@@ -537,6 +548,26 @@ export default function BacktestResult() {
                           </td>
                           <td className={`px-3 py-2.5 font-mono-num font-bold ${colorClass(t.pnlPercent)}`}>
                             {fmtPct(t.pnlPercent)}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            {(t as any).sellReason ? (
+                              <span className={`text-xs ${
+                                (t as any).sellReason?.includes('止损') ? 'text-red-400' :
+                                (t as any).sellReason?.includes('止盈') ? 'text-emerald-400' : 'text-muted-foreground'
+                              }`}>
+                                {(t as any).sellReason}
+                              </span>
+                            ) : <span className="text-xs text-muted-foreground">-</span>}
+                          </td>
+                          <td className="px-3 py-2.5 font-mono-num text-xs text-amber-400">
+                            {(() => {
+                              const qty = t.quantity;
+                              const ba = t.investAmount;
+                              const sa = t.sellPrice ? qty * t.sellPrice : 0;
+                              const bf = Math.min(qty*0.0039, ba*0.005) + Math.min(Math.max(qty*0.004, 1), ba*0.005);
+                              const sf = sa > 0 ? Math.min(qty*0.0039, sa*0.005) + Math.min(Math.max(qty*0.004, 1), sa*0.005) : 0;
+                              return `$${(bf + sf).toFixed(2)}`;
+                            })()}
                           </td>
                           <td className="px-3 py-2.5">
                             <Badge variant={t.status === 'closed' ? 'secondary' : 'default'} className="text-xs">

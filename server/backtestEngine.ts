@@ -49,6 +49,11 @@ export interface TradeRecord {
   sellScore?: number;
   quantity: number;
   investAmount: number;
+  buyCommission?: number;  // 买入佣金
+  buyPlatformFee?: number; // 买入平台费
+  sellCommission?: number; // 卖出佣金
+  sellPlatformFee?: number;// 卖出平台费
+  totalFees?: number;      // 总费用
   pnl?: number;
   pnlPercent?: number;
   holdingDays?: number;
@@ -58,6 +63,8 @@ export interface TradeRecord {
 
 export interface BacktestResult {
   totalReturn: number;
+  totalReturnAmount: number; // 总收益金额（美元）
+  totalFees: number;         // 总费用（美元）
   maxDrawdown: number;
   winRate: number;
   sharpeRatio: number;
@@ -66,6 +73,34 @@ export interface BacktestResult {
   equityCurve: EquityPoint[];
   trades: TradeRecord[];
   stocksScanned: number;
+}
+
+// ============ 费率计算 ============
+/**
+ * 计算单笔交易费率
+ * 佣金：$0.0039/股，上限为交易额的0.5%
+ * 平台费（固定式）：$0.004/股，最低$1，上限为交易额的0.5%
+ */
+export function calculateTradingFees(shares: number, tradeAmount: number): {
+  commission: number;
+  platformFee: number;
+  total: number;
+} {
+  // 佣金：$0.0039/股，上限0.5%
+  const commissionRaw = shares * 0.0039;
+  const commissionCap = tradeAmount * 0.005;
+  const commission = Math.min(commissionRaw, commissionCap);
+
+  // 平台费（固定式）：$0.004/股，最低$1，上限0.5%
+  const platformFeeRaw = Math.max(shares * 0.004, 1.0);
+  const platformFeeCap = tradeAmount * 0.005;
+  const platformFee = Math.min(platformFeeRaw, platformFeeCap);
+
+  return {
+    commission: Math.round(commission * 100) / 100,
+    platformFee: Math.round(platformFee * 100) / 100,
+    total: Math.round((commission + platformFee) * 100) / 100,
+  };
 }
 
 export const STRATEGY_PRESETS = {
@@ -143,11 +178,10 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
     .where(eq(backtestJobs.id, config.jobId));
 
   try {
-    // 1. 筛选股票池（限制数量避免超时，优先选流动性好的大盘股）
+    // 1. 筛选股票池（过滤掉含特殊字符的代码）
     const allStocks = filterByMarketCap(UNIQUE_STOCK_POOL, config.marketCapFilter);
     const stocks = allStocks
-      .filter(s => !s.symbol.includes('.') && s.symbol.length <= 5)
-      .slice(0, 80); // 限制最多80只，避免回测超时
+      .filter(s => !s.symbol.includes('.') && !s.symbol.includes('-') && s.symbol.length <= 5);
     const symbols = stocks.map(s => s.symbol);
 
     console.log(`[Backtest] 开始回测，股票池: ${symbols.length}只，时间范围: ${config.startDate} ~ ${config.endDate}`);
@@ -218,6 +252,8 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
       buyPrice: number;
       buyScore: number;
       buySignals: string;
+      buyCommission?: number;
+      buyPlatformFee?: number;
     }>();
     const trades: TradeRecord[] = [];
     const equityCurve: EquityPoint[] = [];
@@ -289,13 +325,18 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
         if (hitStopLoss || hitTakeProfit || hitScoreSell) {
           const sellPrice = scoreResult.price;
           const sellAmount = pos.quantity * sellPrice;
-          cash += sellAmount;
+          // 计算卖出费率
+          const sellFees = calculateTradingFees(pos.quantity, sellAmount);
+          cash += sellAmount - sellFees.total;
 
-          const pnl = sellAmount - pos.quantity * pos.avgCost;
-          const pnlPercent = (pnl / (pos.quantity * pos.avgCost)) * 100;
+          const costBasisTotal = pos.quantity * pos.avgCost;
+          const pnl = (sellAmount - sellFees.total) - (costBasisTotal + (pos.buyCommission ?? 0) + (pos.buyPlatformFee ?? 0));
+          const totalInvested = costBasisTotal + (pos.buyCommission ?? 0) + (pos.buyPlatformFee ?? 0);
+          const pnlPercent = (pnl / totalInvested) * 100;
           const holdingDays = Math.floor(
             (new Date(date).getTime() - new Date(pos.buyDate).getTime()) / (1000 * 60 * 60 * 24)
           );
+          const totalFees = (pos.buyCommission ?? 0) + (pos.buyPlatformFee ?? 0) + sellFees.commission + sellFees.platformFee;
 
           const sellReason = hitStopLoss ? `止损(-${config.stopLoss}%)` : hitTakeProfit ? `止盈(+${config.takeProfit}%)` : `评分卖出(${scoreResult.totalScore.toFixed(1)}分)`;
 
@@ -310,6 +351,11 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
             sellScore: scoreResult.totalScore,
             quantity: pos.quantity,
             investAmount: pos.quantity * pos.avgCost,
+            buyCommission: pos.buyCommission,
+            buyPlatformFee: pos.buyPlatformFee,
+            sellCommission: sellFees.commission,
+            sellPlatformFee: sellFees.platformFee,
+            totalFees,
             pnl,
             pnlPercent,
             holdingDays,
@@ -345,7 +391,9 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
           if (investAmount > cash * 0.99 || investAmount < 100) continue;
 
           const quantity = investAmount / scoreResult.price;
-          cash -= investAmount;
+          // 计算买入费率
+          const buyFees = calculateTradingFees(quantity, investAmount);
+          cash -= (investAmount + buyFees.total);
 
           const signals = scoreResult.reasons.length > 0
             ? scoreResult.reasons.join('、')
@@ -358,6 +406,8 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
             buyPrice: scoreResult.price,
             buyScore: scoreResult.totalScore,
             buySignals: signals,
+            buyCommission: buyFees.commission,
+            buyPlatformFee: buyFees.platformFee,
           });
         }
       }
@@ -380,11 +430,15 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
 
       const sellPrice = slice[slice.length - 1].close;
       const sellAmount = pos.quantity * sellPrice;
-      const pnl = sellAmount - pos.quantity * pos.avgCost;
-      const pnlPercent = (pnl / (pos.quantity * pos.avgCost)) * 100;
+      const sellFees = calculateTradingFees(pos.quantity, sellAmount);
+      const costBasisTotal = pos.quantity * pos.avgCost;
+      const pnl = (sellAmount - sellFees.total) - (costBasisTotal + (pos.buyCommission ?? 0) + (pos.buyPlatformFee ?? 0));
+      const totalInvested = costBasisTotal + (pos.buyCommission ?? 0) + (pos.buyPlatformFee ?? 0);
+      const pnlPercent = (pnl / totalInvested) * 100;
       const holdingDays = Math.floor(
         (new Date(lastDay).getTime() - new Date(pos.buyDate).getTime()) / (1000 * 60 * 60 * 24)
       );
+      const totalFees = (pos.buyCommission ?? 0) + (pos.buyPlatformFee ?? 0) + sellFees.commission + sellFees.platformFee;
 
       trades.push({
         symbol: sym,
@@ -396,6 +450,11 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
         sellPrice,
         quantity: pos.quantity,
         investAmount: pos.quantity * pos.avgCost,
+        buyCommission: pos.buyCommission,
+        buyPlatformFee: pos.buyPlatformFee,
+        sellCommission: sellFees.commission,
+        sellPlatformFee: sellFees.platformFee,
+        totalFees,
         pnl,
         pnlPercent,
         holdingDays,
@@ -406,6 +465,8 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
     // 8. 统计指标
     const finalValue = equityCurve[equityCurve.length - 1]?.portfolioValue ?? config.initialCapital;
     const totalReturn = ((finalValue - config.initialCapital) / config.initialCapital) * 100;
+    const totalReturnAmount = finalValue - config.initialCapital;
+    const totalFees = trades.reduce((sum, t) => sum + (t.totalFees ?? 0), 0);
     const spyFinal = spyPrices[spyPrices.length - 1]?.close ?? spyStart;
     const benchmarkReturn = ((spyFinal - spyStart) / spyStart) * 100;
     const maxDrawdown = calculateMaxDrawdown(equityCurve.map(e => e.portfolioValue));
@@ -434,6 +495,7 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
         pnlPercent: t.pnlPercent !== undefined ? String(t.pnlPercent.toFixed(4)) : null,
         holdingDays: t.holdingDays ?? null,
         status: t.status,
+      sellReason: (t as any).sellReason ?? null,
       }));
 
       const insertBatch = 50;
@@ -458,6 +520,8 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
 
     return {
       totalReturn,
+      totalReturnAmount,
+      totalFees,
       maxDrawdown,
       winRate,
       sharpeRatio,
