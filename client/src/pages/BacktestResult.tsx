@@ -113,7 +113,7 @@ export default function BacktestResult() {
   const jobId = Number(params.id);
   const [, navigate] = useLocation();
   const [polling, setPolling] = useState(true);
-  const [activeTab, setActiveTab] = useState<'chart' | 'trades'>('chart');
+  const [activeTab, setActiveTab] = useState<'chart' | 'trades' | 'summary'>('chart');
   const [tradeFilter, setTradeFilter] = useState<'all' | 'profit' | 'loss'>('all');
   const [sortField, setSortField] = useState<'buyDate' | 'pnlPercent' | 'holdingDays'>('buyDate');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
@@ -322,9 +322,9 @@ export default function BacktestResult() {
               />
             </div>
 
-            {/* 导出按钮 */}
+                {/* 导出按钮 */}
             <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-4">
-              <div className="flex gap-1">
+              <div className="flex gap-1 flex-wrap">
                 <button
                   onClick={() => setActiveTab('chart')}
                   className={`px-3 py-1.5 text-sm rounded-md transition-colors ${activeTab === 'chart' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
@@ -336,6 +336,12 @@ export default function BacktestResult() {
                   className={`px-3 py-1.5 text-sm rounded-md transition-colors ${activeTab === 'trades' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
                 >
                   交易明细 ({result.trades.length})
+                </button>
+                <button
+                  onClick={() => setActiveTab('summary')}
+                  className={`px-3 py-1.5 text-sm rounded-md transition-colors ${activeTab === 'summary' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                >
+                  统计摘要
                 </button>
               </div>
               <div className="flex gap-2 sm:ml-auto">
@@ -410,6 +416,47 @@ export default function BacktestResult() {
               </div>
             )}
 
+            {/* 统计摘要 Tab */}
+            {activeTab === 'summary' && (
+              <div className="rounded-lg border border-border bg-card p-5">
+                <h2 className="font-semibold text-foreground mb-4">回测统计摘要</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-3">
+                    <h3 className="text-xs text-muted-foreground uppercase tracking-wide">收益指标</h3>
+                    {[
+                      { label: '总收益率', value: fmtPct(result.job.totalReturn), color: colorClass(result.job.totalReturn) },
+                      { label: 'SPY基准收益', value: fmtPct(result.job.benchmarkReturn), color: 'text-blue-400' },
+                      { label: '超额收益 (Alpha)', value: fmtPct((result.job.totalReturn ?? 0) - (result.job.benchmarkReturn ?? 0)), color: colorClass((result.job.totalReturn ?? 0) - (result.job.benchmarkReturn ?? 0)) },
+                      { label: '最大回撤', value: `-${result.job.maxDrawdown?.toFixed(2) ?? '-'}%`, color: 'text-orange-400' },
+                      { label: '夏普比率', value: result.job.sharpeRatio?.toFixed(3) ?? '-', color: 'text-foreground' },
+                    ].map((row, i) => (
+                      <div key={i} className="flex items-center justify-between py-2 border-b border-border/50">
+                        <span className="text-sm text-muted-foreground">{row.label}</span>
+                        <span className={`text-sm font-bold font-mono-num ${row.color}`}>{row.value}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="space-y-3">
+                    <h3 className="text-xs text-muted-foreground uppercase tracking-wide">交易统计</h3>
+                    {[
+                      { label: '总交易次数', value: String(result.job.totalTrades ?? 0) },
+                      { label: '盈利交易', value: String(result.trades.filter(t => (t.pnl ?? 0) > 0).length) },
+                      { label: '亏损交易', value: String(result.trades.filter(t => (t.pnl ?? 0) <= 0).length) },
+                      { label: '胜率', value: fmtPct(result.job.winRate, 1) },
+                      { label: '扫描股票数', value: String(result.job.stocksScanned ?? 0) },
+                      { label: '回测时间段', value: `${result.job.startDate} ~ ${result.job.endDate}` },
+                      { label: '初始资金', value: `$${result.job.initialCapital.toLocaleString()}` },
+                    ].map((row, i) => (
+                      <div key={i} className="flex items-center justify-between py-2 border-b border-border/50">
+                        <span className="text-sm text-muted-foreground">{row.label}</span>
+                        <span className="text-sm font-bold font-mono-num text-foreground">{row.value}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* 交易明细表格 */}
             {activeTab === 'trades' && (
               <div className="rounded-lg border border-border bg-card overflow-hidden">
@@ -439,6 +486,7 @@ export default function BacktestResult() {
                           { key: 'buyDate', label: '买入日期' },
                           { key: null, label: '买入价' },
                           { key: null, label: '买入评分' },
+                          { key: null, label: '买入信号' },
                           { key: null, label: '卖出日期' },
                           { key: null, label: '卖出价' },
                           { key: 'holdingDays', label: '持有天数' },
@@ -461,7 +509,7 @@ export default function BacktestResult() {
                     <tbody>
                       {filteredTrades.length === 0 ? (
                         <tr>
-                          <td colSpan={11} className="px-3 py-8 text-center text-muted-foreground text-sm">
+                          <td colSpan={12} className="px-3 py-8 text-center text-muted-foreground text-sm">
                             暂无交易记录
                           </td>
                         </tr>
@@ -473,6 +521,11 @@ export default function BacktestResult() {
                           <td className="px-3 py-2.5">
                             <span className={`text-xs font-mono-num ${(t.buyScore ?? 0) >= 70 ? 'score-high' : (t.buyScore ?? 0) >= 50 ? 'score-mid' : 'score-low'}`}>
                               {t.buyScore?.toFixed(1) ?? '-'}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <span className="text-xs text-cyan-400 max-w-[120px] block truncate" title={(t as any).buySignals ?? ''}>
+                              {(t as any).buySignals ?? '-'}
                             </span>
                           </td>
                           <td className="px-3 py-2.5 text-muted-foreground text-xs">{t.sellDate ?? '-'}</td>
@@ -500,7 +553,7 @@ export default function BacktestResult() {
           </>
         )}
 
-        {/* 等待中的占位 */}
+            {/* 等待中的占位 */}
         {!isCompleted && !isFailed && !isRunning && (
           <div className="p-12 rounded-lg border border-border bg-card text-center">
             <Clock className="w-10 h-10 text-muted-foreground mx-auto mb-3" />

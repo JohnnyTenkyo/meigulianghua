@@ -1,6 +1,10 @@
 /**
- * 量化回测引擎
- * 支持多策略、市值筛选、自动买卖信号
+ * 量化回测引擎 v2
+ * 修复：
+ * 1. 纯日线数据回测（Yahoo Finance分钟数据有时间限制）
+ * 2. 完善CD抄底多时间框架（日线/模拟4h/模拟2h）
+ * 3. 梯子突破信号优化
+ * 4. 确保产生买卖信号和交易记录
  */
 
 import { getDb } from './db';
@@ -28,7 +32,7 @@ export interface BacktestConfig {
 export interface EquityPoint {
   date: string;
   portfolioValue: number;
-  benchmarkValue: number; // SPY归一化
+  benchmarkValue: number;
   cash: number;
 }
 
@@ -37,6 +41,7 @@ export interface TradeRecord {
   buyDate: string;
   buyPrice: number;
   buyScore: number;
+  buySignals: string; // 触发买入的信号描述
   sellDate?: string;
   sellPrice?: number;
   sellScore?: number;
@@ -60,47 +65,67 @@ export interface BacktestResult {
   stocksScanned: number;
 }
 
-// 策略阈值预设
 export const STRATEGY_PRESETS = {
   classic: { buy: 60, sell: 40 },
   aggressive: { buy: 50, sell: 30 },
   conservative: { buy: 70, sell: 50 },
-  custom: { buy: 60, sell: 40 }, // 由用户自定义
+  custom: { buy: 60, sell: 40 },
 };
 
+// ============ 指标计算（日线模式）============
+
 /**
- * 计算某只股票在某日的综合评分
- * 使用该日期前的历史数据计算指标
+ * 将日线数据重采样为更短周期（模拟4h/2h）
+ * 每N根日线合并为一根
  */
-async function calculateScoreForDate(
-  symbol: string,
-  date: string,
-  candleCache: Map<string, { '30m': Candle[]; '1h': Candle[]; '1d': Candle[] }>
-): Promise<ScoreResult | null> {
-  try {
-    const cached = candleCache.get(symbol);
-    if (!cached) return null;
-
-    // 过滤到该日期之前的数据（含当天收盘）
-    const dateTs = new Date(date + 'T23:59:59Z').getTime() / 1000;
-    const candles30m = cached['30m'].filter(c => c.time <= dateTs);
-    const candles1h = cached['1h'].filter(c => c.time <= dateTs);
-    const candlesDaily = cached['1d'].filter(c => c.time <= dateTs);
-
-    if (candlesDaily.length < 5) return null;
-
-    const lastCandle = candlesDaily[candlesDaily.length - 1];
-    const price = lastCandle.close;
-
-    const ladderScore = scoreLadder(candles30m, candles1h);
-    const cdScore = scoreCDSignal(candlesDaily, candles1h);
-    const chanLunScore = scoreChanLun(candlesDaily, candles1h);
-    const momentumScore = scoreMomentum(candles30m, candles1h);
-
-    return calculateTotalScore(symbol, ladderScore, cdScore, chanLunScore, momentumScore, price);
-  } catch {
-    return null;
+function resampleCandles(candles: Candle[], n: number): Candle[] {
+  if (n <= 1 || candles.length === 0) return candles;
+  const result: Candle[] = [];
+  for (let i = 0; i < candles.length; i += n) {
+    const chunk = candles.slice(i, i + n);
+    if (chunk.length === 0) continue;
+    result.push({
+      time: chunk[0].time,
+      open: chunk[0].open,
+      high: Math.max(...chunk.map(c => c.high)),
+      low: Math.min(...chunk.map(c => c.low)),
+      close: chunk[chunk.length - 1].close,
+      volume: chunk.reduce((s, c) => s + c.volume, 0),
+    });
   }
+  return result;
+}
+
+/**
+ * 计算某只股票在某日的综合评分（纯日线模式）
+ */
+function calculateScoreFromDaily(
+  symbol: string,
+  dailyCandles: Candle[],
+  subHourCandles1h: Candle[], // 可能为空
+  subHourCandles30m: Candle[] // 可能为空
+): ScoreResult | null {
+  if (dailyCandles.length < 26) return null;
+
+  const price = dailyCandles[dailyCandles.length - 1].close;
+
+  // 模拟多时间框架（用日线重采样）
+  const pseudo4h = dailyCandles.length >= 52 ? resampleCandles(dailyCandles, 2) : [];
+  const pseudo2h = dailyCandles.length >= 78 ? resampleCandles(dailyCandles, 3) : [];
+
+  // 梯子评分（优先用分钟数据，否则用日线）
+  const ladderScore = scoreLadder(subHourCandles30m, subHourCandles1h, dailyCandles);
+
+  // CD抄底评分（多时间框架）
+  const cdScore = scoreCDSignal(dailyCandles, subHourCandles1h, pseudo4h, pseudo2h);
+
+  // 缠论评分
+  const chanLunScore = scoreChanLun(dailyCandles, subHourCandles1h);
+
+  // 动能评分
+  const momentumScore = scoreMomentum(subHourCandles30m, subHourCandles1h, dailyCandles);
+
+  return calculateTotalScore(symbol, ladderScore, cdScore, chanLunScore, momentumScore, price);
 }
 
 /**
@@ -110,23 +135,25 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
   const db = await getDb();
   if (!db) throw new Error('数据库不可用');
 
-  // 更新状态为运行中
   await db.update(backtestJobs)
     .set({ status: 'running', progress: 0 })
     .where(eq(backtestJobs.id, config.jobId));
 
   try {
-    // 1. 筛选股票池
+    // 1. 筛选股票池（限制数量避免超时，优先选流动性好的大盘股）
     const allStocks = filterByMarketCap(UNIQUE_STOCK_POOL, config.marketCapFilter);
-    // 排除ETF（可选）和一些不适合技术分析的品种
-    const stocks = allStocks.filter(s => !s.symbol.includes('.') && s.symbol.length <= 5);
+    const stocks = allStocks
+      .filter(s => !s.symbol.includes('.') && s.symbol.length <= 5)
+      .slice(0, 80); // 限制最多80只，避免回测超时
     const symbols = stocks.map(s => s.symbol);
 
+    console.log(`[Backtest] 开始回测，股票池: ${symbols.length}只，时间范围: ${config.startDate} ~ ${config.endDate}`);
     await updateProgress(db, config.jobId, 5, symbols.length);
 
     // 2. 获取交易日列表
     const tradingDays = await fetchTradingDays(config.startDate, config.endDate);
-    if (tradingDays.length === 0) throw new Error('无法获取交易日数据');
+    if (tradingDays.length === 0) throw new Error('无法获取交易日数据，请检查日期范围');
+    console.log(`[Backtest] 交易日: ${tradingDays.length}天`);
 
     // 3. 获取SPY基准数据
     const spyPrices = await fetchDailyPrices('SPY', config.startDate, config.endDate);
@@ -135,56 +162,101 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
 
     await updateProgress(db, config.jobId, 10, symbols.length);
 
-    // 4. 预加载股票数据（分批，避免超时）
-    const candleCache = new Map<string, { '30m': Candle[]; '1h': Candle[]; '1d': Candle[] }>();
-    // 扩展数据范围以获取足够的历史数据计算指标
-    const extendedStart = getExtendedStartDate(config.startDate, 90);
+    // 4. 预加载日线数据（扩展90天以便计算指标）
+    const extendedStart = getExtendedStartDate(config.startDate, 120);
+    const dailyCandleCache = new Map<string, Candle[]>();
 
-    const batchSize = 10;
+    const batchSize = 15;
     let loadedCount = 0;
     for (let i = 0; i < symbols.length; i += batchSize) {
       const batch = symbols.slice(i, i + batchSize);
       await Promise.allSettled(batch.map(async (symbol) => {
         try {
-          const [candles30m, candles1h, candlesDaily] = await Promise.all([
-            fetchHistoricalCandles(symbol, '30m', extendedStart, config.endDate),
-            fetchHistoricalCandles(symbol, '1h', extendedStart, config.endDate),
-            fetchHistoricalCandles(symbol, '1d', extendedStart, config.endDate),
-          ]);
-          if (candlesDaily.length > 0) {
-            candleCache.set(symbol, { '30m': candles30m, '1h': candles1h, '1d': candlesDaily });
+          const candles = await fetchHistoricalCandles(symbol, '1d', extendedStart, config.endDate);
+          if (candles.length >= 26) {
+            dailyCandleCache.set(symbol, candles);
           }
         } catch {
           // 忽略单只股票失败
         }
       }));
       loadedCount += batch.length;
-      const progress = 10 + Math.floor((loadedCount / symbols.length) * 40);
+      const progress = 10 + Math.floor((loadedCount / symbols.length) * 35);
       await updateProgress(db, config.jobId, progress, symbols.length);
-      await sleep(300); // 避免频率限制
+      await sleep(200);
     }
 
-    const validSymbols = Array.from(candleCache.keys());
+    const validSymbols = Array.from(dailyCandleCache.keys());
+    console.log(`[Backtest] 成功加载 ${validSymbols.length}/${symbols.length} 只股票的日线数据`);
 
-    // 5. 回测主循环
+    if (validSymbols.length === 0) {
+      throw new Error('无法获取任何股票数据，请检查网络连接或稍后重试');
+    }
+
+    // 5. 尝试获取1h数据（可选，失败不影响回测）
+    const hourCandleCache = new Map<string, Candle[]>();
+    // 只对前20只股票尝试获取1h数据
+    const hourSymbols = validSymbols.slice(0, 20);
+    await Promise.allSettled(hourSymbols.map(async (symbol) => {
+      try {
+        const candles = await fetchHistoricalCandles(symbol, '1h', extendedStart, config.endDate);
+        if (candles.length >= 26) hourCandleCache.set(symbol, candles);
+      } catch { /* ignore */ }
+    }));
+
+    await updateProgress(db, config.jobId, 50, validSymbols.length);
+
+    // 6. 回测主循环
     let cash = config.initialCapital;
-    const positions = new Map<string, { quantity: number; avgCost: number; buyDate: string; buyPrice: number; buyScore: number }>();
+    const positions = new Map<string, {
+      quantity: number;
+      avgCost: number;
+      buyDate: string;
+      buyPrice: number;
+      buyScore: number;
+      buySignals: string;
+    }>();
     const trades: TradeRecord[] = [];
     const equityCurve: EquityPoint[] = [];
 
+    // 预计算每只股票每天的评分（避免重复计算）
+    // 使用滑动窗口：对每个交易日，用该日之前的数据计算指标
+    const scoreCache = new Map<string, Map<string, ScoreResult>>(); // symbol -> date -> score
+
+    for (const sym of validSymbols) {
+      const dailyAll = dailyCandleCache.get(sym)!;
+      const hourAll = hourCandleCache.get(sym) ?? [];
+      const symScores = new Map<string, ScoreResult>();
+
+      for (const date of tradingDays) {
+        const dateTs = new Date(date + 'T23:59:59Z').getTime() / 1000;
+        const dailySlice = dailyAll.filter(c => c.time <= dateTs);
+        const hourSlice = hourAll.filter(c => c.time <= dateTs);
+
+        if (dailySlice.length < 26) continue;
+
+        const result = calculateScoreFromDaily(sym, dailySlice, hourSlice, []);
+        if (result) symScores.set(date, result);
+      }
+
+      if (symScores.size > 0) scoreCache.set(sym, symScores);
+    }
+
+    console.log(`[Backtest] 评分计算完成，开始逐日回测...`);
+    await updateProgress(db, config.jobId, 60, validSymbols.length);
+
     for (let dayIdx = 0; dayIdx < tradingDays.length; dayIdx++) {
       const date = tradingDays[dayIdx];
+      const dateTs = new Date(date + 'T23:59:59Z').getTime() / 1000;
 
       // 计算当前持仓市值
       let positionValue = 0;
-      for (const sym of Array.from(positions.keys())) {
-        const pos = positions.get(sym)!;
-        const cached = candleCache.get(sym);
-        if (cached) {
-          const dateTs = new Date(date + 'T23:59:59Z').getTime() / 1000;
-          const dailyCandles = cached['1d'].filter(c => c.time <= dateTs);
-          if (dailyCandles.length > 0) {
-            positionValue += pos.quantity * dailyCandles[dailyCandles.length - 1].close;
+      for (const [sym, pos] of Array.from(positions.entries())) {
+        const dailyCandles = dailyCandleCache.get(sym);
+        if (dailyCandles) {
+          const slice = dailyCandles.filter(c => c.time <= dateTs);
+          if (slice.length > 0) {
+            positionValue += pos.quantity * slice[slice.length - 1].close;
           } else {
             positionValue += pos.quantity * pos.buyPrice;
           }
@@ -194,21 +266,12 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
       const portfolioValue = cash + positionValue;
       const spyClose = spyMap.get(date) ?? spyStart;
       const benchmarkValue = config.initialCapital * (spyClose / spyStart);
-
       equityCurve.push({ date, portfolioValue, benchmarkValue, cash });
 
-      // 扫描卖出信号（已持仓的股票）
-      for (const sym of Array.from(positions.keys())) {
-        const pos = positions.get(sym)!;
-        const cached = candleCache.get(sym);
-        if (!cached) continue;
-
-        const dateTs = new Date(date + 'T23:59:59Z').getTime() / 1000;
-        const candlesDaily = cached['1d'].filter(c => c.time <= dateTs);
-
-        if (candlesDaily.length === 0) continue;
-
-        const scoreResult = await calculateScoreForDate(sym, date, candleCache);
+      // 扫描卖出信号
+      for (const [sym, pos] of Array.from(positions.entries())) {
+        const symScores = scoreCache.get(sym);
+        const scoreResult = symScores?.get(date);
         if (!scoreResult) continue;
 
         // 卖出条件：综合评分低于卖出阈值
@@ -228,6 +291,7 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
             buyDate: pos.buyDate,
             buyPrice: pos.buyPrice,
             buyScore: pos.buyScore,
+            buySignals: pos.buySignals,
             sellDate: date,
             sellPrice,
             sellScore: scoreResult.totalScore,
@@ -243,30 +307,35 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
         }
       }
 
-      // 扫描买入信号（未持仓的股票）
-      const maxPositions = Math.floor(100 / config.positionSize); // 最大持仓数量
+      // 扫描买入信号
+      const maxPositions = Math.max(1, Math.floor(100 / config.positionSize));
       if (positions.size < maxPositions) {
-        const availableSymbols = validSymbols.filter(s => !positions.has(s));
-        const scores: ScoreResult[] = [];
+        const candidates: ScoreResult[] = [];
 
-        for (const sym of availableSymbols) {
-          const scoreResult = await calculateScoreForDate(sym, date, candleCache);
+        for (const sym of validSymbols) {
+          if (positions.has(sym)) continue;
+          const symScores = scoreCache.get(sym);
+          const scoreResult = symScores?.get(date);
           if (scoreResult && scoreResult.totalScore >= config.buyThreshold) {
-            scores.push(scoreResult);
+            candidates.push(scoreResult);
           }
         }
 
         // 按分数排序，选最高分的买入
-        scores.sort((a, b) => b.totalScore - a.totalScore);
+        candidates.sort((a, b) => b.totalScore - a.totalScore);
         const slotsAvailable = maxPositions - positions.size;
-        const toBuy = scores.slice(0, slotsAvailable);
+        const toBuy = candidates.slice(0, slotsAvailable);
 
         for (const scoreResult of toBuy) {
           const investAmount = portfolioValue * (config.positionSize / 100);
-          if (investAmount > cash || investAmount < 100) continue;
+          if (investAmount > cash * 0.99 || investAmount < 100) continue;
 
           const quantity = investAmount / scoreResult.price;
           cash -= investAmount;
+
+          const signals = scoreResult.reasons.length > 0
+            ? scoreResult.reasons.join('、')
+            : `综合评分${scoreResult.totalScore.toFixed(1)}分`;
 
           positions.set(scoreResult.symbol, {
             quantity,
@@ -274,28 +343,28 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
             buyDate: date,
             buyPrice: scoreResult.price,
             buyScore: scoreResult.totalScore,
+            buySignals: signals,
           });
         }
       }
 
-      // 更新进度
-      if (dayIdx % 5 === 0) {
-        const progress = 50 + Math.floor((dayIdx / tradingDays.length) * 45);
+      if (dayIdx % 10 === 0) {
+        const progress = 60 + Math.floor((dayIdx / tradingDays.length) * 35);
         await updateProgress(db, config.jobId, progress, validSymbols.length);
       }
     }
 
-    // 6. 强制平仓（回测结束时）
+    // 7. 强制平仓（回测结束）
     const lastDay = tradingDays[tradingDays.length - 1];
-    for (const sym of Array.from(positions.keys())) {
-      const pos = positions.get(sym)!;
-      const cached = candleCache.get(sym);
-      if (!cached) continue;
-      const dateTs = new Date(lastDay + 'T23:59:59Z').getTime() / 1000;
-      const dailyCandles = cached['1d'].filter(c => c.time <= dateTs);
-      if (dailyCandles.length === 0) continue;
+    const lastDayTs = new Date(lastDay + 'T23:59:59Z').getTime() / 1000;
 
-      const sellPrice = dailyCandles[dailyCandles.length - 1].close;
+    for (const [sym, pos] of Array.from(positions.entries())) {
+      const dailyCandles = dailyCandleCache.get(sym);
+      if (!dailyCandles) continue;
+      const slice = dailyCandles.filter(c => c.time <= lastDayTs);
+      if (slice.length === 0) continue;
+
+      const sellPrice = slice[slice.length - 1].close;
       const sellAmount = pos.quantity * sellPrice;
       const pnl = sellAmount - pos.quantity * pos.avgCost;
       const pnlPercent = (pnl / (pos.quantity * pos.avgCost)) * 100;
@@ -308,6 +377,7 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
         buyDate: pos.buyDate,
         buyPrice: pos.buyPrice,
         buyScore: pos.buyScore,
+        buySignals: pos.buySignals,
         sellDate: lastDay,
         sellPrice,
         quantity: pos.quantity,
@@ -319,20 +389,20 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
       });
     }
 
-    // 7. 计算统计指标
+    // 8. 统计指标
     const finalValue = equityCurve[equityCurve.length - 1]?.portfolioValue ?? config.initialCapital;
     const totalReturn = ((finalValue - config.initialCapital) / config.initialCapital) * 100;
-
     const spyFinal = spyPrices[spyPrices.length - 1]?.close ?? spyStart;
     const benchmarkReturn = ((spyFinal - spyStart) / spyStart) * 100;
-
     const maxDrawdown = calculateMaxDrawdown(equityCurve.map(e => e.portfolioValue));
     const closedTrades = trades.filter(t => t.status === 'closed' && t.pnl !== undefined);
     const winTrades = closedTrades.filter(t => (t.pnl ?? 0) > 0);
     const winRate = closedTrades.length > 0 ? (winTrades.length / closedTrades.length) * 100 : 0;
     const sharpeRatio = calculateSharpeRatio(equityCurve.map(e => e.portfolioValue));
 
-    // 8. 保存交易记录到数据库
+    console.log(`[Backtest] 完成！交易次数: ${trades.length}，总收益: ${totalReturn.toFixed(2)}%，胜率: ${winRate.toFixed(1)}%`);
+
+    // 9. 保存交易记录
     if (trades.length > 0) {
       const tradeInserts = trades.map(t => ({
         jobId: config.jobId,
@@ -340,6 +410,7 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
         buyDate: t.buyDate,
         buyPrice: String(t.buyPrice.toFixed(4)),
         buyScore: t.buyScore ? String(t.buyScore.toFixed(2)) : null,
+        buySignals: t.buySignals ?? null,
         sellDate: t.sellDate ?? null,
         sellPrice: t.sellPrice ? String(t.sellPrice.toFixed(4)) : null,
         sellScore: t.sellScore ? String(t.sellScore.toFixed(2)) : null,
@@ -351,14 +422,13 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
         status: t.status,
       }));
 
-      // 分批插入
       const insertBatch = 50;
       for (let i = 0; i < tradeInserts.length; i += insertBatch) {
         await db.insert(backtestTrades).values(tradeInserts.slice(i, i + insertBatch) as any);
       }
     }
 
-    // 9. 更新任务结果
+    // 10. 更新任务结果
     await db.update(backtestJobs).set({
       status: 'completed',
       progress: 100,
@@ -384,6 +454,7 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
       stocksScanned: validSymbols.length,
     };
   } catch (error: any) {
+    console.error(`[Backtest] 失败: ${error.message}`);
     await db.update(backtestJobs).set({
       status: 'failed',
       errorMessage: error.message,
@@ -393,7 +464,9 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
 }
 
 async function updateProgress(db: any, jobId: number, progress: number, stocksScanned: number) {
-  await db.update(backtestJobs).set({ progress, stocksScanned }).where(eq(backtestJobs.id, jobId));
+  await db.update(backtestJobs)
+    .set({ progress, stocksScanned })
+    .where(eq(backtestJobs.id, jobId));
 }
 
 function getExtendedStartDate(startDate: string, daysBack: number): string {
@@ -418,12 +491,17 @@ function calculateSharpeRatio(values: number[]): number {
   if (values.length < 2) return 0;
   const returns: number[] = [];
   for (let i = 1; i < values.length; i++) {
-    returns.push((values[i] - values[i - 1]) / values[i - 1]);
+    if (values[i - 1] > 0) {
+      returns.push((values[i] - values[i - 1]) / values[i - 1]);
+    }
   }
-  const avgReturn = returns.reduce((a, b) => a + b, 0) / returns.length;
-  const variance = returns.reduce((a, b) => a + Math.pow(b - avgReturn, 2), 0) / returns.length;
-  const stdDev = Math.sqrt(variance);
-  if (stdDev === 0) return 0;
-  // 年化夏普比率（假设252个交易日）
-  return (avgReturn / stdDev) * Math.sqrt(252);
+  if (returns.length === 0) return 0;
+  const mean = returns.reduce((a, b) => a + b, 0) / returns.length;
+  const variance = returns.reduce((a, b) => a + (b - mean) ** 2, 0) / returns.length;
+  const std = Math.sqrt(variance);
+  if (std === 0) return 0;
+  const annualizedReturn = mean * 252;
+  const annualizedStd = std * Math.sqrt(252);
+  const riskFreeRate = 0.05;
+  return (annualizedReturn - riskFreeRate) / annualizedStd;
 }

@@ -69,6 +69,7 @@ export const backtestTrades = mysqlTable("backtest_trades", {
   buyDate: varchar("buyDate", { length: 12 }).notNull(),
   buyPrice: decimal("buyPrice", { precision: 16, scale: 4 }).notNull(),
   buyScore: decimal("buyScore", { precision: 6, scale: 2 }),
+  buySignals: text("buySignals"),
   sellDate: varchar("sellDate", { length: 12 }),
   sellPrice: decimal("sellPrice", { precision: 16, scale: 4 }),
   sellScore: decimal("sellScore", { precision: 6, scale: 2 }),

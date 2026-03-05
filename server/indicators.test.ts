@@ -3,7 +3,7 @@ import {
   ema,
   calculateMACD,
   checkLadderCross,
-  checkCDSignal,
+  checkCDBottomSignal as checkCDSignal,
   checkChanLunSignal,
   checkMomentumSignal,
   calculateTotalScore,
