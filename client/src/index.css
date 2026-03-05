@@ -1,6 +1,12 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+@layer base {
+  html {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
@@ -86,6 +92,18 @@
 .score-mid { color: oklch(0.75 0.18 80); }
 .score-low { color: oklch(0.65 0.22 25); }
 .font-mono-num { font-family: 'JetBrains Mono', 'Courier New', monospace; font-variant-numeric: tabular-nums; }
+
+/* 手机端表格横向滚动 */
+.table-scroll-mobile { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+/* 防止文字溢出 */
+.text-overflow-safe { overflow-wrap: break-word; word-break: break-word; min-width: 0; }
+
+/* 量化表格 */
+.quant-table { border-collapse: collapse; width: 100%; min-width: 500px; }
+.quant-table th { background: oklch(0.16 0.015 240); font-weight: 600; font-size: 0.75rem; color: oklch(0.55 0.01 240); text-transform: uppercase; letter-spacing: 0.05em; padding: 0.75rem 1rem; white-space: nowrap; }
+.quant-table td { padding: 0.625rem 1rem; font-size: 0.8125rem; border-top: 1px solid oklch(0.22 0.02 240); white-space: nowrap; }
+.quant-table tr:hover td { background: oklch(0.16 0.015 240); }
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: oklch(0.12 0.01 240); }
 ::-webkit-scrollbar-thumb { background: oklch(0.28 0.02 240); border-radius: 3px; }

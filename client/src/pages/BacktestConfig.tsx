@@ -93,14 +93,14 @@ export default function BacktestConfig() {
 
   return (
     <Layout>
-      <div className="container py-8 max-w-4xl">
+      <div className="container py-6 sm:py-8 max-w-4xl">
         {/* 标题 */}
         <div className="mb-8">
           <h1 className="text-2xl font-bold text-foreground mb-1">新建回测</h1>
           <p className="text-muted-foreground text-sm">配置回测参数，系统将自动扫描股票池并生成完整报告</p>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
           {/* 左侧主配置 */}
           <div className="lg:col-span-2 space-y-6">
             {/* 基本信息 */}
@@ -128,7 +128,7 @@ export default function BacktestConfig() {
                 <Calendar className="w-4 h-4 text-primary" />
                 回测时间范围
               </h2>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <Label className="text-sm text-muted-foreground mb-1.5 block">开始日期</Label>
                   <Input
@@ -149,7 +149,7 @@ export default function BacktestConfig() {
                 </div>
               </div>
               {/* 快捷选择 */}
-              <div className="flex gap-2 mt-3">
+              <div className="flex flex-wrap gap-2 mt-3">
                 {[
                   { label: '近3个月', months: 3 },
                   { label: '近6个月', months: 6 },
@@ -180,7 +180,7 @@ export default function BacktestConfig() {
                 <TrendingUp className="w-4 h-4 text-primary" />
                 交易策略
               </h2>
-              <div className="grid grid-cols-2 gap-3 mb-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
                 {STRATEGY_OPTIONS.map(opt => {
                   const Icon = opt.icon;
                   const isSelected = strategy === opt.value;
@@ -290,7 +290,7 @@ export default function BacktestConfig() {
                     min={1000}
                     className="bg-input border-border font-mono-num"
                   />
-                  <div className="flex gap-2 mt-2">
+                  <div className="flex flex-wrap gap-2 mt-2">
                     {[10000, 50000, 100000, 500000].map(v => (
                       <button
                         key={v}

@@ -76,7 +76,7 @@ export default function BacktestHistory() {
     <Layout>
       <div className="container py-8">
         {/* 标题 */}
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center justify-between mb-6 gap-3">
           <div>
             <h1 className="text-2xl font-bold text-foreground mb-1">回测历史</h1>
             <p className="text-muted-foreground text-sm">共 {jobs.length} 条回测记录</p>
@@ -123,10 +123,10 @@ export default function BacktestHistory() {
 
             return (
               <div key={job.id} className="p-5 rounded-lg border border-border bg-card hover:border-primary/30 transition-colors">
-                <div className="flex items-start justify-between gap-4">
+                <div className="flex flex-col sm:flex-row sm:items-start gap-3">
                   {/* 左侧信息 */}
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-2">
+                    <div className="flex flex-wrap items-center gap-2 mb-2">
                       <h3 className="font-semibold text-foreground truncate">{job.name}</h3>
                       <StatusBadge status={job.status} />
                       <Badge variant="outline" className="text-xs shrink-0">
@@ -137,7 +137,7 @@ export default function BacktestHistory() {
                       </Badge>
                     </div>
 
-                    <div className="flex flex-wrap gap-4 text-xs text-muted-foreground mb-3">
+                    <div className="flex flex-wrap gap-2 sm:gap-4 text-xs text-muted-foreground mb-3">
                       <span className="flex items-center gap-1">
                         <Clock className="w-3 h-3" />
                         {job.startDate} ~ {job.endDate}
@@ -216,7 +216,7 @@ export default function BacktestHistory() {
                   </div>
 
                   {/* 右侧操作 */}
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 sm:shrink-0">
                     <Link href={`/backtest/${job.id}`}>
                       <Button variant="outline" size="sm" className="gap-1.5 text-xs">
                         <ExternalLink className="w-3 h-3" />

@@ -87,8 +87,8 @@ export default function StockPool() {
         </div>
 
         {/* 筛选器 */}
-        <div className="flex flex-wrap gap-3 mb-6 p-4 rounded-lg border border-border bg-card">
-          <div className="flex-1 min-w-48">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3 mb-6 p-4 rounded-lg border border-border bg-card">
+          <div className="w-full sm:flex-1 sm:min-w-48">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <Input
@@ -100,7 +100,7 @@ export default function StockPool() {
             </div>
           </div>
           <Select value={marketCapFilter} onValueChange={v => { setMarketCapFilter(v); setPage(1); }}>
-            <SelectTrigger className="w-44 bg-input border-border">
+            <SelectTrigger className="w-full sm:w-44 bg-input border-border">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -110,7 +110,7 @@ export default function StockPool() {
             </SelectContent>
           </Select>
           <Select value={sectorFilter} onValueChange={v => { setSectorFilter(v); setPage(1); }}>
-            <SelectTrigger className="w-44 bg-input border-border">
+            <SelectTrigger className="w-full sm:w-44 bg-input border-border">
               <SelectValue placeholder="全部板块" />
             </SelectTrigger>
             <SelectContent>
