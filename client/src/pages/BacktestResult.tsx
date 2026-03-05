@@ -315,8 +315,16 @@ export default function BacktestResult() {
               />
               <StatCard
                 label="总收益金额"
-                value={result.job.totalReturn != null ? `${(result.job.totalReturn ?? 0) >= 0 ? '+' : ''}$${Math.abs(result.job.initialCapital * (result.job.totalReturn ?? 0) / 100).toLocaleString('en-US', {minimumFractionDigits: 0, maximumFractionDigits: 0})}` : '-'}
-                sub={`初始 $${result.job.initialCapital.toLocaleString()}`}
+                value={(() => {
+                  const amt = result.summary?.totalReturnAmount;
+                  if (amt != null) return `${amt >= 0 ? '+' : ''}$${Math.abs(amt).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+                  if (result.job.totalReturn != null) return `${result.job.totalReturn >= 0 ? '+' : ''}$${Math.abs(result.job.initialCapital * result.job.totalReturn / 100).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+                  return '-';
+                })()}
+                sub={(() => {
+                  const fc = result.summary?.finalCapital;
+                  return `初始 $${result.job.initialCapital.toLocaleString()} → 终值 $${fc != null ? fc.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}) : (result.job.initialCapital * (1 + (result.job.totalReturn ?? 0) / 100)).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+                })()}
                 icon={DollarSign}
                 color={(result.job.totalReturn ?? 0) >= 0 ? 'bg-emerald-500/10 text-emerald-400' : 'bg-red-500/10 text-red-400'}
               />
@@ -432,7 +440,9 @@ export default function BacktestResult() {
                     <h3 className="text-xs text-muted-foreground uppercase tracking-wide">收益指标</h3>
                     {[
                       { label: '总收益率', value: fmtPct(result.job.totalReturn), color: colorClass(result.job.totalReturn) },
-                      { label: '总收益金额', value: result.job.totalReturn != null ? `${(result.job.totalReturn ?? 0) >= 0 ? '+' : ''}$${(result.job.initialCapital * (result.job.totalReturn ?? 0) / 100).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : '-', color: colorClass(result.job.totalReturn) },
+                      { label: '总收益金额', value: (() => { const amt = result.summary?.totalReturnAmount; if (amt != null) return `${amt >= 0 ? '+' : ''}$${Math.abs(amt).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`; if (result.job.totalReturn != null) return `${result.job.totalReturn >= 0 ? '+' : ''}$${Math.abs(result.job.initialCapital * result.job.totalReturn / 100).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`; return '-'; })(), color: colorClass(result.job.totalReturn) },
+                      { label: '初始资金', value: `$${result.job.initialCapital.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`, color: 'text-foreground' },
+                      { label: '期末资金', value: (() => { const fc = result.summary?.finalCapital; return fc != null ? `$${fc.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : '-'; })(), color: colorClass(result.job.totalReturn) },
                       { label: 'SPY基准收益', value: fmtPct(result.job.benchmarkReturn), color: 'text-blue-400' },
                       { label: '超额收益 (Alpha)', value: fmtPct((result.job.totalReturn ?? 0) - (result.job.benchmarkReturn ?? 0)), color: colorClass((result.job.totalReturn ?? 0) - (result.job.benchmarkReturn ?? 0)) },
                       { label: '最大回撤', value: `-${result.job.maxDrawdown?.toFixed(2) ?? '-'}%`, color: 'text-orange-400' },
@@ -454,11 +464,30 @@ export default function BacktestResult() {
                       { label: '扫描股票数', value: String(result.job.stocksScanned ?? 0) },
                       { label: '回测时间段', value: `${result.job.startDate} ~ ${result.job.endDate}` },
                       { label: '初始资金', value: `$${result.job.initialCapital.toLocaleString()}` },
-                      { label: '估算总费用', value: (() => { const fees = result.trades.reduce((s, t) => { const qty = t.quantity; const ba = t.investAmount; const sa = t.sellPrice ? qty * t.sellPrice : 0; const bf = Math.min(qty*0.0039, ba*0.005) + Math.min(Math.max(qty*0.004, 1), ba*0.005); const sf = sa > 0 ? Math.min(qty*0.0039, sa*0.005) + Math.min(Math.max(qty*0.004, 1), sa*0.005) : 0; return s + bf + sf; }, 0); return `$${fees.toFixed(2)}`; })() },
+                      { label: '总交易费用', value: result.summary?.totalFees != null ? `$${result.summary.totalFees.toFixed(2)}` : (() => { const fees = result.trades.reduce((s, t) => { const qty = t.quantity; const ba = t.investAmount; const sa = t.sellPrice ? qty * t.sellPrice : 0; const bf = Math.min(qty*0.0039, ba*0.005) + Math.min(Math.max(qty*0.004, 1), ba*0.005); const sf = sa > 0 ? Math.min(qty*0.0039, sa*0.005) + Math.min(Math.max(qty*0.004, 1), sa*0.005) : 0; return s + bf + sf; }, 0); return `$${fees.toFixed(2)}`; })() },
                     ].map((row, i) => (
                       <div key={i} className="flex items-center justify-between py-2 border-b border-border/50">
                         <span className="text-sm text-muted-foreground">{row.label}</span>
                         <span className="text-sm font-bold font-mono-num text-foreground">{row.value}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                {/* 策略参数 */}
+                <div className="mt-4 pt-4 border-t border-border">
+                  <h3 className="text-xs text-muted-foreground uppercase tracking-wide mb-3">策略参数</h3>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                    {[
+                      { label: '策略类型', value: result.job.strategy === 'classic' ? '经典策略' : result.job.strategy === 'aggressive' ? '激进策略' : result.job.strategy === 'conservative' ? '保守策略' : '自定义策略', color: 'text-primary' },
+                      { label: '买入阈值', value: `${result.job.buyThreshold} 分`, color: 'text-emerald-400' },
+                      { label: '卖出阈值', value: `${result.job.sellThreshold} 分`, color: 'text-red-400' },
+                      { label: '单仓比例', value: `${result.job.positionSize}%`, color: 'text-foreground' },
+                      { label: '止损线', value: result.job.stopLoss != null ? `-${result.job.stopLoss}%` : '未启用', color: result.job.stopLoss != null ? 'text-red-400' : 'text-muted-foreground' },
+                      { label: '止盈线', value: result.job.takeProfit != null ? `+${result.job.takeProfit}%` : '未启用', color: result.job.takeProfit != null ? 'text-emerald-400' : 'text-muted-foreground' },
+                    ].map((item, i) => (
+                      <div key={i} className="p-3 rounded-lg bg-muted/30 border border-border/50">
+                        <div className="text-xs text-muted-foreground mb-1">{item.label}</div>
+                        <div className={`text-sm font-bold font-mono-num ${item.color}`}>{item.value}</div>
                       </div>
                     ))}
                   </div>

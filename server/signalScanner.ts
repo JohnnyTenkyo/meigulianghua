@@ -14,7 +14,6 @@ export interface SignalScanConfig {
   marketCapFilter: MarketCapFilter;
   buyThreshold: number;
   sellThreshold: number;
-  maxStocks?: number; // 最多扫描股票数，默认 60
 }
 
 export interface SignalResult {
@@ -60,13 +59,9 @@ function resampleCandles(candles: Candle[], n: number): Candle[] {
 
 export async function scanSignals(config: SignalScanConfig): Promise<ScanResult> {
   const startTime = Date.now();
-  const maxStocks = config.maxStocks ?? 60;
-
-  // 筛选股票池
-  const allStocks = filterByMarketCap(UNIQUE_STOCK_POOL, config.marketCapFilter);
-  const stocks = allStocks
-    .filter(s => !s.symbol.includes('.') && s.symbol.length <= 5)
-    .slice(0, maxStocks);
+  // 筛选股票池（全部扫描，无数量限制）
+  const stocks = filterByMarketCap(UNIQUE_STOCK_POOL, config.marketCapFilter)
+    .filter(s => !s.symbol.includes('.') && s.symbol.length <= 5);
 
   // 计算日期范围（最近 180 天用于指标计算）
   const endDate = new Date().toISOString().split('T')[0];

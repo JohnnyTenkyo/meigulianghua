@@ -131,7 +131,6 @@ export default function SignalScanner() {
   const [marketCapFilter, setMarketCapFilter] = useState('all');
   const [buyThreshold, setBuyThreshold] = useState(60);
   const [sellThreshold, setSellThreshold] = useState(40);
-  const [maxStocks, setMaxStocks] = useState(60);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'buy' | 'sell' | 'watch'>('buy');
 
@@ -144,7 +143,7 @@ export default function SignalScanner() {
       window.location.href = getLoginUrl();
       return;
     }
-    scanMutation.mutate({ marketCapFilter: marketCapFilter as any, buyThreshold, sellThreshold, maxStocks });
+    scanMutation.mutate({ marketCapFilter: marketCapFilter as any, buyThreshold, sellThreshold });
   };
 
   const result = scanMutation.data;
@@ -206,15 +205,6 @@ export default function SignalScanner() {
                 <Slider value={[sellThreshold]} onValueChange={([v]) => setSellThreshold(v)} min={10} max={70} step={5} />
               </div>
 
-              <div>
-                <div className="flex justify-between mb-2">
-                  <Label className="text-xs text-muted-foreground">扫描股票数</Label>
-                  <span className="text-xs text-primary font-mono-num font-bold">{maxStocks}只</span>
-                </div>
-                <Slider value={[maxStocks]} onValueChange={([v]) => setMaxStocks(v)} min={10} max={100} step={10} />
-                <p className="text-xs text-muted-foreground mt-1">数量越多耗时越长</p>
-              </div>
-
               <Button className="w-full gap-2" onClick={handleScan} disabled={isScanning}>
                 {isScanning ? (
                   <><RefreshCw className="w-4 h-4 animate-spin" />扫描中...</>
@@ -260,7 +250,7 @@ export default function SignalScanner() {
               <div className="flex flex-col items-center justify-center h-64 text-center">
                 <Scan className="w-12 h-12 text-muted-foreground/30 mb-4" />
                 <p className="text-muted-foreground">点击「开始扫描」对股票池进行实时信号检测</p>
-                <p className="text-xs text-muted-foreground/60 mt-1">扫描 60 只股票约需 30-60 秒</p>
+                <p className="text-xs text-muted-foreground/60 mt-1">扫描全部股票池，约需 1-3 分钟</p>
               </div>
             )}
 

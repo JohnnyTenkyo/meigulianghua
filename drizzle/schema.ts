@@ -48,6 +48,9 @@ export const backtestJobs = mysqlTable("backtest_jobs", {
   errorMessage: text("errorMessage"),
   // 结果摘要
   totalReturn: decimal("totalReturn", { precision: 10, scale: 4 }),
+  totalReturnAmount: decimal("totalReturnAmount", { precision: 16, scale: 2 }), // 总收益金额（美元）
+  totalFees: decimal("totalFees", { precision: 16, scale: 2 }),                 // 总费用（美元）
+  finalCapital: decimal("finalCapital", { precision: 16, scale: 2 }),            // 回测结束时资金
   maxDrawdown: decimal("maxDrawdown", { precision: 10, scale: 4 }),
   winRate: decimal("winRate", { precision: 10, scale: 4 }),
   sharpeRatio: decimal("sharpeRatio", { precision: 10, scale: 4 }),

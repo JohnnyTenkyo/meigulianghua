@@ -305,20 +305,11 @@ export const appRouter = router({
             sellReason: (t as any).sellReason ?? null,
           })),
           equityCurve,
-          // 汇总统计
+          // 汇总统计（使用数据库存储的真实数据）
           summary: {
-            totalReturnAmount: job.totalReturn && job.initialCapital
-              ? Number(job.initialCapital) * (Number(job.totalReturn) / 100)
-              : null,
-            totalFees: trades.reduce((sum, t) => {
-              // 估算费用：每笔交易估算佣金+平台费
-              const qty = Number(t.quantity);
-              const buyAmt = Number(t.investAmount);
-              const sellAmt = t.sellPrice ? qty * Number(t.sellPrice) : 0;
-              const buyFees = Math.min(qty * 0.0039, buyAmt * 0.005) + Math.min(Math.max(qty * 0.004, 1), buyAmt * 0.005);
-              const sellFees = sellAmt > 0 ? Math.min(qty * 0.0039, sellAmt * 0.005) + Math.min(Math.max(qty * 0.004, 1), sellAmt * 0.005) : 0;
-              return sum + buyFees + sellFees;
-            }, 0),
+            totalReturnAmount: job.totalReturnAmount ? Number(job.totalReturnAmount) : null,
+            totalFees: job.totalFees ? Number(job.totalFees) : null,
+            finalCapital: job.finalCapital ? Number(job.finalCapital) : null,
           },
         };
       }),
@@ -329,12 +320,21 @@ export const appRouter = router({
         id: job.id,
         name: job.name,
         strategy: job.strategy,
+        buyThreshold: Number(job.buyThreshold),
+        sellThreshold: Number(job.sellThreshold),
         startDate: job.startDate,
         endDate: job.endDate,
         marketCapFilter: job.marketCapFilter,
+        initialCapital: Number(job.initialCapital),
+        positionSize: Number(job.positionSize),
+        stopLoss: job.stopLoss ? Number(job.stopLoss) : null,
+        takeProfit: job.takeProfit ? Number(job.takeProfit) : null,
         status: job.status,
         progress: job.progress,
         totalReturn: job.totalReturn ? Number(job.totalReturn) : null,
+        totalReturnAmount: job.totalReturnAmount ? Number(job.totalReturnAmount) : null,
+        totalFees: job.totalFees ? Number(job.totalFees) : null,
+        finalCapital: job.finalCapital ? Number(job.finalCapital) : null,
         maxDrawdown: job.maxDrawdown ? Number(job.maxDrawdown) : null,
         winRate: job.winRate ? Number(job.winRate) : null,
         sharpeRatio: job.sharpeRatio ? Number(job.sharpeRatio) : null,
@@ -368,6 +368,27 @@ export const appRouter = router({
       }),
   }),
 
+  // ===== 首页 Top10 推荐（快速扫描，仅扫大市值股票） =====
+  home: router({
+    topStocks: publicProcedure
+      .query(async () => {
+        // 仅扫描市值 100亿+ 的股票，取 Top10 高分，速度较快
+        const result = await scanSignals({
+          marketCapFilter: '100b',
+          buyThreshold: 50,
+          sellThreshold: 30,
+        });
+        // 合并买入+观察信号，按评分排序，取前10
+        const allSignals = [...result.buySignals, ...result.watchSignals]
+          .sort((a, b) => b.totalScore - a.totalScore)
+          .slice(0, 10);
+        return {
+          stocks: allSignals,
+          totalScanned: result.totalScanned,
+          scanTime: result.scanTime,
+        };
+      }),
+  }),
   // ===== 今日信号扫描 =====
   signals: router({
     scan: protectedProcedure
@@ -375,14 +396,12 @@ export const appRouter = router({
         marketCapFilter: z.enum(['all', '1b', '10b', '100b', '500b']).default('all'),
         buyThreshold: z.number().min(0).max(100).default(60),
         sellThreshold: z.number().min(0).max(100).default(40),
-        maxStocks: z.number().min(10).max(100).default(60),
       }))
       .mutation(async ({ input }) => {
         const result = await scanSignals({
           marketCapFilter: input.marketCapFilter,
           buyThreshold: input.buyThreshold,
           sellThreshold: input.sellThreshold,
-          maxStocks: input.maxStocks,
         });
         return result;
       }),

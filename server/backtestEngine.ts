@@ -307,25 +307,30 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
       const benchmarkValue = config.initialCapital * (spyClose / spyStart);
       equityCurve.push({ date, portfolioValue, benchmarkValue, cash });
 
-      // 扫描卖出信号
+      // 扫描卖出信号（止损/止盈优先，独立于评分缓存，确保每日严格执行）
       for (const [sym, pos] of Array.from(positions.entries())) {
-        const symScores = scoreCache.get(sym);
-        const scoreResult = symScores?.get(date);
-        if (!scoreResult) continue;
+        const dailyCandles = dailyCandleCache.get(sym);
+        if (!dailyCandles) continue;
+        const todaySlice = dailyCandles.filter(c => c.time <= dateTs);
+        if (todaySlice.length === 0) continue;
 
-        // 卖出条件：综合评分低于卖出阈值，或触发止损/止盈
-        const currentPrice = scoreResult.price;
+        // 用今日收盘价计算盈亏（止损止盈不依赖评分缓存）
+        const currentPrice = todaySlice[todaySlice.length - 1].close;
         const costBasis = pos.avgCost;
         const pnlPct = ((currentPrice - costBasis) / costBasis) * 100;
 
+        // 止损/止盈：严格按价格触发，不依赖评分
         const hitStopLoss = config.stopLoss != null && pnlPct <= -Math.abs(config.stopLoss);
         const hitTakeProfit = config.takeProfit != null && pnlPct >= Math.abs(config.takeProfit);
-        const hitScoreSell = scoreResult.totalScore < config.sellThreshold;
+
+        // 评分卖出：需要有评分数据
+        const symScores = scoreCache.get(sym);
+        const scoreResult = symScores?.get(date);
+        const hitScoreSell = scoreResult != null && scoreResult.totalScore < config.sellThreshold;
 
         if (hitStopLoss || hitTakeProfit || hitScoreSell) {
-          const sellPrice = scoreResult.price;
+          const sellPrice = currentPrice;
           const sellAmount = pos.quantity * sellPrice;
-          // 计算卖出费率
           const sellFees = calculateTradingFees(pos.quantity, sellAmount);
           cash += sellAmount - sellFees.total;
 
@@ -338,7 +343,16 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
           );
           const totalFees = (pos.buyCommission ?? 0) + (pos.buyPlatformFee ?? 0) + sellFees.commission + sellFees.platformFee;
 
-          const sellReason = hitStopLoss ? `止损(-${config.stopLoss}%)` : hitTakeProfit ? `止盈(+${config.takeProfit}%)` : `评分卖出(${scoreResult.totalScore.toFixed(1)}分)`;
+          let sellReason: string;
+          if (hitStopLoss) {
+            sellReason = `🔴 止损触发：当前价 $${sellPrice.toFixed(2)}，买入价 $${pos.buyPrice.toFixed(2)}，亏损 ${pnlPct.toFixed(2)}%（止损线 -${config.stopLoss}%）`;
+          } else if (hitTakeProfit) {
+            sellReason = `🟢 止盈触发：当前价 $${sellPrice.toFixed(2)}，买入价 $${pos.buyPrice.toFixed(2)}，盈利 ${pnlPct.toFixed(2)}%（止盈线 +${config.takeProfit}%）`;
+          } else {
+            const score = scoreResult!.totalScore;
+            const scoreReasons = scoreResult!.reasons.length > 0 ? scoreResult!.reasons.join('、') : '综合评分下降';
+            sellReason = `📉 评分卖出：综合评分 ${score.toFixed(1)} 分（低于卖出阈值 ${config.sellThreshold} 分）。当前信号：${scoreReasons}`;
+          }
 
           trades.push({
             symbol: sym,
@@ -348,7 +362,7 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
             buySignals: pos.buySignals,
             sellDate: date,
             sellPrice,
-            sellScore: scoreResult.totalScore,
+            sellScore: scoreResult?.totalScore,
             quantity: pos.quantity,
             investAmount: pos.quantity * pos.avgCost,
             buyCommission: pos.buyCommission,
@@ -395,9 +409,12 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
           const buyFees = calculateTradingFees(quantity, investAmount);
           cash -= (investAmount + buyFees.total);
 
-          const signals = scoreResult.reasons.length > 0
-            ? scoreResult.reasons.join('、')
-            : `综合评分${scoreResult.totalScore.toFixed(1)}分`;
+          // 构建详细买入原因
+          const scoreBreakdown = `综合评分 ${scoreResult.totalScore.toFixed(1)} 分（梗子 ${scoreResult.ladderScore.toFixed(0)}分 + CD ${scoreResult.cdScore.toFixed(0)}分 + 缠论 ${scoreResult.chanLunScore.toFixed(0)}分 + 动能 ${scoreResult.momentumScore.toFixed(0)}分）`;
+          const signalDetails = scoreResult.reasons.length > 0
+            ? `信号：${scoreResult.reasons.join('、')}`
+            : '各项指标共同确认';
+          const signals = `${scoreBreakdown}\n${signalDetails}`;
 
           positions.set(scoreResult.symbol, {
             quantity,
@@ -509,6 +526,9 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
       status: 'completed',
       progress: 100,
       totalReturn: String(totalReturn.toFixed(4)),
+      totalReturnAmount: String(totalReturnAmount.toFixed(2)),
+      totalFees: String(totalFees.toFixed(2)),
+      finalCapital: String(finalValue.toFixed(2)),
       maxDrawdown: String(maxDrawdown.toFixed(4)),
       winRate: String(winRate.toFixed(4)),
       sharpeRatio: String(sharpeRatio.toFixed(4)),

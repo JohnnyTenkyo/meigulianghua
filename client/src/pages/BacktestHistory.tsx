@@ -192,45 +192,69 @@ export default function BacktestHistory() {
 
                     {/* 完成后统计 */}
                     {isCompleted && (
-                      <div className="flex flex-wrap gap-4">
-                        <div className="flex items-center gap-1.5">
-                          {(totalReturn ?? 0) >= 0 ? (
-                            <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
-                          ) : (
-                            <TrendingDown className="w-3.5 h-3.5 text-red-400" />
-                          )}
-                          <span className="text-xs text-muted-foreground">总收益:</span>
-                          <span className={`text-sm font-bold font-mono-num ${(totalReturn ?? 0) >= 0 ? 'profit-text' : 'loss-text'}`}>
-                            {fmtPct(totalReturn)}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <BarChart2 className="w-3.5 h-3.5 text-blue-400" />
-                          <span className="text-xs text-muted-foreground">SPY:</span>
-                          <span className={`text-sm font-bold font-mono-num ${(benchmarkReturn ?? 0) >= 0 ? 'profit-text' : 'loss-text'}`}>
-                            {fmtPct(benchmarkReturn)}
-                          </span>
-                        </div>
-                        {alpha != null && (
+                      <div className="space-y-2">
+                        {/* 资金行：初始→期末，收益率+金额 */}
+                        <div className="flex flex-wrap items-center gap-3">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-xs text-muted-foreground">超额:</span>
-                            <span className={`text-sm font-bold font-mono-num ${alpha >= 0 ? 'profit-text' : 'loss-text'}`}>
-                              {fmtPct(alpha)}
+                            <span className="text-xs text-muted-foreground">初始:</span>
+                            <span className="text-sm font-mono-num text-foreground">${job.initialCapital.toLocaleString()}</span>
+                          </div>
+                          <span className="text-muted-foreground text-xs">→</span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs text-muted-foreground">期末:</span>
+                            <span className={`text-sm font-bold font-mono-num ${(totalReturn ?? 0) >= 0 ? 'profit-text' : 'loss-text'}`}>
+                              {job.finalCapital != null
+                                ? `$${job.finalCapital.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`
+                                : `$${(job.initialCapital * (1 + (totalReturn ?? 0) / 100)).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`
+                              }
                             </span>
                           </div>
-                        )}
-                        {job.maxDrawdown != null && (
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-xs text-muted-foreground">最大回撤:</span>
-                            <span className="text-sm font-mono-num text-orange-400">-{job.maxDrawdown.toFixed(2)}%</span>
+                          <div className="flex items-center gap-1">
+                            {(totalReturn ?? 0) >= 0 ? (
+                              <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
+                            ) : (
+                              <TrendingDown className="w-3.5 h-3.5 text-red-400" />
+                            )}
+                            <span className={`text-sm font-bold font-mono-num ${(totalReturn ?? 0) >= 0 ? 'profit-text' : 'loss-text'}`}>
+                              {fmtPct(totalReturn)}
+                            </span>
+                            {job.totalReturnAmount != null && (
+                              <span className={`text-xs font-mono-num ml-1 ${(job.totalReturnAmount ?? 0) >= 0 ? 'profit-text' : 'loss-text'}`}>
+                                ({(job.totalReturnAmount ?? 0) >= 0 ? '+' : ''}${Math.abs(job.totalReturnAmount).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})})
+                              </span>
+                            )}
                           </div>
-                        )}
-                        {job.winRate != null && (
+                        </div>
+                        {/* 指标行 */}
+                        <div className="flex flex-wrap gap-3">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-xs text-muted-foreground">胜率:</span>
-                            <span className="text-sm font-mono-num text-foreground">{job.winRate.toFixed(1)}%</span>
+                            <BarChart2 className="w-3.5 h-3.5 text-blue-400" />
+                            <span className="text-xs text-muted-foreground">SPY:</span>
+                            <span className={`text-sm font-bold font-mono-num ${(benchmarkReturn ?? 0) >= 0 ? 'profit-text' : 'loss-text'}`}>
+                              {fmtPct(benchmarkReturn)}
+                            </span>
                           </div>
-                        )}
+                          {alpha != null && (
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs text-muted-foreground">超额:</span>
+                              <span className={`text-sm font-bold font-mono-num ${alpha >= 0 ? 'profit-text' : 'loss-text'}`}>
+                                {fmtPct(alpha)}
+                              </span>
+                            </div>
+                          )}
+                          {job.maxDrawdown != null && (
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs text-muted-foreground">最大回撤:</span>
+                              <span className="text-sm font-mono-num text-orange-400">-{job.maxDrawdown.toFixed(2)}%</span>
+                            </div>
+                          )}
+                          {job.winRate != null && (
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs text-muted-foreground">胜率:</span>
+                              <span className="text-sm font-mono-num text-foreground">{job.winRate.toFixed(1)}%</span>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     )}
 
