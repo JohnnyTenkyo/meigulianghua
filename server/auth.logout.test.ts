@@ -15,10 +15,12 @@ function createAuthContext(): { ctx: TrpcContext; clearedCookies: CookieCall[] }
 
   const user: AuthenticatedUser = {
     id: 1,
-    openId: "sample-user",
-    email: "sample@example.com",
-    name: "Sample User",
-    loginMethod: "manus",
+    openId: null,
+    username: "testuser",
+    passwordHash: "$2b$12$hashedpassword",
+    email: null,
+    name: "Test User",
+    loginMethod: null,
     role: "user",
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -58,5 +60,21 @@ describe("auth.logout", () => {
       httpOnly: true,
       path: "/",
     });
+  });
+});
+
+describe("auth.me (unauthenticated)", () => {
+  it("returns null when no session cookie", async () => {
+    const ctx: TrpcContext = {
+      user: null,
+      req: {
+        protocol: "https",
+        headers: { cookie: "" },
+      } as TrpcContext["req"],
+      res: {} as TrpcContext["res"],
+    };
+    const caller = appRouter.createCaller(ctx);
+    const result = await caller.auth.me();
+    expect(result).toBeNull();
   });
 });

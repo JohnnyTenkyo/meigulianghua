@@ -9,11 +9,17 @@ import BacktestConfig from "./pages/BacktestConfig";
 import BacktestResult from "./pages/BacktestResult";
 import BacktestHistory from "./pages/BacktestHistory";
 import StockPool from "./pages/StockPool";
+import Login from "./pages/Login";
+import Register from "./pages/Register";
+import ChangePassword from "./pages/ChangePassword";
 
 function Router() {
   return (
     <Switch>
       <Route path="/" component={Home} />
+      <Route path="/login" component={Login} />
+      <Route path="/register" component={Register} />
+      <Route path="/change-password" component={ChangePassword} />
       <Route path="/backtest/new" component={BacktestConfig} />
       <Route path="/backtest/:id" component={BacktestResult} />
       <Route path="/history" component={BacktestHistory} />

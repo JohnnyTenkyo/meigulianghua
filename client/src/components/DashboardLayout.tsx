@@ -215,7 +215,7 @@ function DashboardLayoutContent({
                       {user?.name || "-"}
                     </p>
                     <p className="text-xs text-muted-foreground truncate mt-1.5">
-                      {user?.email || "-"}
+                      {(user as any)?.email || (user as any)?.username || "-"}
                     </p>
                   </div>
                 </button>

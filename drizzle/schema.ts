@@ -1,8 +1,12 @@
-import { int, mysqlEnum, mysqlTable, text, timestamp, varchar, decimal, bigint, json, float } from "drizzle-orm/mysql-core";
+import { int, mysqlEnum, mysqlTable, text, timestamp, varchar, decimal } from "drizzle-orm/mysql-core";
 
 export const users = mysqlTable("users", {
   id: int("id").autoincrement().primaryKey(),
-  openId: varchar("openId", { length: 64 }).notNull().unique(),
+  // 简易登录字段
+  username: varchar("username", { length: 64 }).notNull().unique(),
+  passwordHash: varchar("passwordHash", { length: 255 }).notNull(),
+  // 兼容旧字段（保留以防迁移问题）
+  openId: varchar("openId", { length: 64 }).unique(),
   name: text("name"),
   email: varchar("email", { length: 320 }),
   loginMethod: varchar("loginMethod", { length: 64 }),
@@ -27,7 +31,7 @@ export const backtestJobs = mysqlTable("backtest_jobs", {
   buyThreshold: decimal("buyThreshold", { precision: 5, scale: 2 }).default("60.00").notNull(),
   sellThreshold: decimal("sellThreshold", { precision: 5, scale: 2 }).default("40.00").notNull(),
   // 时间范围
-  startDate: varchar("startDate", { length: 12 }).notNull(), // YYYY-MM-DD
+  startDate: varchar("startDate", { length: 12 }).notNull(),
   endDate: varchar("endDate", { length: 12 }).notNull(),
   // 市值筛选
   marketCapFilter: mysqlEnum("marketCapFilter", ["all", "1b", "10b", "100b", "500b"]).default("all").notNull(),
@@ -37,7 +41,7 @@ export const backtestJobs = mysqlTable("backtest_jobs", {
   positionSize: decimal("positionSize", { precision: 5, scale: 2 }).default("10.00").notNull(),
   // 状态
   status: mysqlEnum("status", ["pending", "running", "completed", "failed"]).default("pending").notNull(),
-  progress: int("progress").default(0).notNull(), // 0-100
+  progress: int("progress").default(0).notNull(),
   errorMessage: text("errorMessage"),
   // 结果摘要
   totalReturn: decimal("totalReturn", { precision: 10, scale: 4 }),
@@ -45,9 +49,8 @@ export const backtestJobs = mysqlTable("backtest_jobs", {
   winRate: decimal("winRate", { precision: 10, scale: 4 }),
   sharpeRatio: decimal("sharpeRatio", { precision: 10, scale: 4 }),
   totalTrades: int("totalTrades"),
-  benchmarkReturn: decimal("benchmarkReturn", { precision: 10, scale: 4 }), // SPY
-  // 完整结果 JSON
-  equityCurve: text("equityCurve"), // JSON array of {date, value, benchmark}
+  benchmarkReturn: decimal("benchmarkReturn", { precision: 10, scale: 4 }),
+  equityCurve: text("equityCurve"),
   stocksScanned: int("stocksScanned").default(0),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),

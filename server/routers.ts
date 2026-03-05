@@ -1,25 +1,138 @@
 import { z } from 'zod';
-import { COOKIE_NAME } from "@shared/const";
+import { TRPCError } from '@trpc/server';
+import { COOKIE_NAME, ONE_YEAR_MS } from "@shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, protectedProcedure, router } from "./_core/trpc";
 import {
   createBacktestJob, getBacktestJobById, getBacktestJobsByUser,
-  getBacktestTradesByJob, deleteBacktestJob
+  getBacktestTradesByJob, deleteBacktestJob,
+  getUserByUsername, createUser, updateUserPassword, updateLastSignedIn, getUserById,
 } from './db';
 import { runBacktest, STRATEGY_PRESETS } from './backtestEngine';
 import { UNIQUE_STOCK_POOL, filterByMarketCap } from '../shared/stockPool';
 import { fetchDailyPrices } from './yahooFinance';
+import bcrypt from 'bcryptjs';
+import { SignJWT, jwtVerify } from 'jose';
+import { ENV } from './_core/env';
+
+// ===== JWT 工具 =====
+const SESSION_SECRET = new TextEncoder().encode(ENV.cookieSecret || 'fallback-secret-key-change-in-prod');
+
+async function signToken(userId: number, username: string): Promise<string> {
+  return new SignJWT({ userId, username, appId: ENV.appId || 'us-stock-backtest' })
+    .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+    .setExpirationTime(Math.floor((Date.now() + ONE_YEAR_MS) / 1000))
+    .sign(SESSION_SECRET);
+}
+
+async function verifyToken(token: string): Promise<{ userId: number; username: string } | null> {
+  try {
+    const { payload } = await jwtVerify(token, SESSION_SECRET, { algorithms: ['HS256'] });
+    const { userId, username } = payload as Record<string, unknown>;
+    if (typeof userId !== 'number' || typeof username !== 'string') return null;
+    return { userId, username };
+  } catch {
+    return null;
+  }
+}
 
 export const appRouter = router({
   system: systemRouter,
+
+  // ===== 简易认证 =====
   auth: router({
-    me: publicProcedure.query(opts => opts.ctx.user),
+    /** 当前登录用户信息 */
+    me: publicProcedure.query(async ({ ctx }) => {
+      // 从 cookie 中读取 session
+      const cookieHeader = ctx.req.headers.cookie ?? '';
+      const cookieMap = Object.fromEntries(
+        cookieHeader.split(';').map(c => {
+          const [k, ...v] = c.trim().split('=');
+          return [k?.trim() ?? '', v.join('=')];
+        })
+      );
+      const token = cookieMap[COOKIE_NAME];
+      if (!token) return null;
+      const session = await verifyToken(token);
+      if (!session) return null;
+      const user = await getUserById(session.userId);
+      if (!user) return null;
+      return {
+        id: user.id,
+        username: user.username,
+        name: user.name,
+        role: user.role,
+        createdAt: user.createdAt,
+      };
+    }),
+
+    /** 注册 */
+    register: publicProcedure
+      .input(z.object({
+        username: z.string().min(3).max(32).regex(/^[a-zA-Z0-9_]+$/, '用户名只能包含字母、数字和下划线'),
+        password: z.string().min(6).max(64),
+        name: z.string().max(64).optional(),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        const existing = await getUserByUsername(input.username);
+        if (existing) {
+          throw new TRPCError({ code: 'CONFLICT', message: '用户名已被占用' });
+        }
+        const passwordHash = await bcrypt.hash(input.password, 12);
+        const user = await createUser(input.username, passwordHash, input.name);
+        const token = await signToken(user.id, user.username);
+        const cookieOptions = getSessionCookieOptions(ctx.req);
+        ctx.res.cookie(COOKIE_NAME, token, { ...cookieOptions, maxAge: ONE_YEAR_MS });
+        return { success: true, username: user.username };
+      }),
+
+    /** 登录 */
+    login: publicProcedure
+      .input(z.object({
+        username: z.string().min(1),
+        password: z.string().min(1),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        const user = await getUserByUsername(input.username);
+        if (!user) {
+          throw new TRPCError({ code: 'UNAUTHORIZED', message: '用户名或密码错误' });
+        }
+        const valid = await bcrypt.compare(input.password, user.passwordHash);
+        if (!valid) {
+          throw new TRPCError({ code: 'UNAUTHORIZED', message: '用户名或密码错误' });
+        }
+        await updateLastSignedIn(user.id);
+        const token = await signToken(user.id, user.username);
+        const cookieOptions = getSessionCookieOptions(ctx.req);
+        ctx.res.cookie(COOKIE_NAME, token, { ...cookieOptions, maxAge: ONE_YEAR_MS });
+        return { success: true, username: user.username };
+      }),
+
+    /** 退出登录 */
     logout: publicProcedure.mutation(({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
       return { success: true } as const;
     }),
+
+    /** 修改密码 */
+    changePassword: protectedProcedure
+      .input(z.object({
+        oldPassword: z.string().min(1),
+        newPassword: z.string().min(6).max(64),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        const user = await getUserById(ctx.user.id);
+        if (!user) throw new TRPCError({ code: 'NOT_FOUND', message: '用户不存在' });
+        const valid = await bcrypt.compare(input.oldPassword, user.passwordHash);
+        if (!valid) {
+          throw new TRPCError({ code: 'UNAUTHORIZED', message: '旧密码错误' });
+        }
+        const newHash = await bcrypt.hash(input.newPassword, 12);
+        await updateUserPassword(user.id, newHash);
+        return { success: true };
+      }),
   }),
 
   // ===== 股票池 =====
@@ -58,7 +171,6 @@ export const appRouter = router({
 
   // ===== 回测任务 =====
   backtest: router({
-    // 创建并启动回测
     create: protectedProcedure
       .input(z.object({
         name: z.string().min(1).max(128),
@@ -72,7 +184,6 @@ export const appRouter = router({
         positionSize: z.number().min(1).max(100),
       }))
       .mutation(async ({ ctx, input }) => {
-        // 创建任务记录
         const result = await createBacktestJob({
           userId: ctx.user.id,
           name: input.name,
@@ -91,7 +202,6 @@ export const appRouter = router({
         const insertId = (result as any)[0]?.insertId ?? (result as any).insertId;
         const jobId = Number(insertId);
 
-        // 异步启动回测（不阻塞响应）
         setImmediate(async () => {
           try {
             await runBacktest({
@@ -113,7 +223,6 @@ export const appRouter = router({
         return { jobId, status: 'pending' };
       }),
 
-    // 获取任务状态和进度
     status: protectedProcedure
       .input(z.object({ jobId: z.number() }))
       .query(async ({ ctx, input }) => {
@@ -136,7 +245,6 @@ export const appRouter = router({
         };
       }),
 
-    // 获取完整回测结果
     result: protectedProcedure
       .input(z.object({ jobId: z.number() }))
       .query(async ({ ctx, input }) => {
@@ -189,7 +297,6 @@ export const appRouter = router({
         };
       }),
 
-    // 获取历史回测列表
     list: protectedProcedure.query(async ({ ctx }) => {
       const jobs = await getBacktestJobsByUser(ctx.user.id);
       return jobs.map(job => ({
@@ -212,7 +319,6 @@ export const appRouter = router({
       }));
     }),
 
-    // 删除回测
     delete: protectedProcedure
       .input(z.object({ jobId: z.number() }))
       .mutation(async ({ ctx, input }) => {
@@ -220,13 +326,11 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    // 获取策略预设
     strategies: publicProcedure.query(() => STRATEGY_PRESETS),
   }),
 
   // ===== 市场数据 =====
   market: router({
-    // 获取SPY基准数据
     spyData: publicProcedure
       .input(z.object({
         startDate: z.string(),

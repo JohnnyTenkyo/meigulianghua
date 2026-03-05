@@ -1,10 +1,16 @@
 import { Link, useLocation } from 'wouter';
-import { BarChart2, History, Database, PlusCircle, TrendingUp, LogIn, LogOut, User } from 'lucide-react';
+import { BarChart2, History, Database, PlusCircle, TrendingUp, LogIn, LogOut, User, KeyRound, ChevronDown } from 'lucide-react';
 import { useAuth } from '@/_core/hooks/useAuth';
-import { getLoginUrl } from '@/const';
 import { Button } from '@/components/ui/button';
 import { trpc } from '@/lib/trpc';
 import { toast } from 'sonner';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -18,10 +24,15 @@ const NAV_ITEMS = [
 ];
 
 export default function Layout({ children }: LayoutProps) {
-  const [location] = useLocation();
+  const [location, setLocation] = useLocation();
   const { user, isAuthenticated } = useAuth();
+  const utils = trpc.useUtils();
   const logout = trpc.auth.logout.useMutation({
-    onSuccess: () => { window.location.href = '/'; },
+    onSuccess: async () => {
+      await utils.auth.me.invalidate();
+      toast.success('已退出登录');
+      setLocation('/login');
+    },
   });
 
   return (
@@ -64,29 +75,49 @@ export default function Layout({ children }: LayoutProps) {
           {/* 用户区域 */}
           <div className="flex items-center gap-2 shrink-0">
             {isAuthenticated ? (
-              <div className="flex items-center gap-2">
-                <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                  <User className="w-3.5 h-3.5" />
-                  <span className="max-w-24 truncate">{user?.name ?? '用户'}</span>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-muted-foreground hover:text-foreground h-7 px-2"
-                  onClick={() => logout.mutate()}
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                </Button>
-              </div>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors px-2 py-1 rounded-md hover:bg-accent/50">
+                    <User className="w-3.5 h-3.5" />
+                    <span className="max-w-24 truncate">{user?.name ?? user?.username ?? '用户'}</span>
+                    <ChevronDown className="w-3 h-3" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-44">
+                  <div className="px-2 py-1.5 text-xs text-muted-foreground border-b border-border mb-1">
+                    @{(user as any)?.username ?? user?.name}
+                  </div>
+                  <DropdownMenuItem
+                    onClick={() => setLocation('/change-password')}
+                    className="cursor-pointer gap-2"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    修改密码
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={() => logout.mutate()}
+                    className="cursor-pointer gap-2 text-destructive focus:text-destructive"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    退出登录
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             ) : (
-              <Button
-                size="sm"
-                className="h-7 text-xs"
-                onClick={() => window.location.href = getLoginUrl()}
-              >
-                <LogIn className="w-3.5 h-3.5 mr-1" />
-                登录
-              </Button>
+              <div className="flex items-center gap-1.5">
+                <Link href="/register">
+                  <Button variant="ghost" size="sm" className="h-7 text-xs text-muted-foreground">
+                    注册
+                  </Button>
+                </Link>
+                <Link href="/login">
+                  <Button size="sm" className="h-7 text-xs">
+                    <LogIn className="w-3.5 h-3.5 mr-1" />
+                    登录
+                  </Button>
+                </Link>
+              </div>
             )}
           </div>
         </div>

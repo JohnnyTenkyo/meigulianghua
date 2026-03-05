@@ -266,36 +266,24 @@ class SDKServer {
       throw ForbiddenError("Invalid session cookie");
     }
 
-    const sessionUserId = session.openId;
-    const signedInAt = new Date();
-    let user = await db.getUserByOpenId(sessionUserId);
+    // Support both old openId-based sessions and new userId-based sessions
+    const sessionPayload = session as any;
+    let user: Awaited<ReturnType<typeof db.getUserById>> = null;
 
-    // If user not in DB, sync from OAuth server automatically
-    if (!user) {
-      try {
-        const userInfo = await this.getUserInfoWithJwt(sessionCookie ?? "");
-        await db.upsertUser({
-          openId: userInfo.openId,
-          name: userInfo.name || null,
-          email: userInfo.email ?? null,
-          loginMethod: userInfo.loginMethod ?? userInfo.platform ?? null,
-          lastSignedIn: signedInAt,
-        });
-        user = await db.getUserByOpenId(userInfo.openId);
-      } catch (error) {
-        console.error("[Auth] Failed to sync user from OAuth:", error);
-        throw ForbiddenError("Failed to sync user info");
-      }
+    if (sessionPayload.userId && typeof sessionPayload.userId === 'number') {
+      // New simple auth: userId in JWT
+      user = await db.getUserById(sessionPayload.userId);
+    } else if (session.openId) {
+      // Legacy: look up by openId field (fallback)
+      const rows = await db.getUserById(0); // won't match, just type compat
+      void rows;
+      // For legacy sessions, just reject - user needs to re-login
+      throw ForbiddenError("Session expired, please login again");
     }
 
     if (!user) {
       throw ForbiddenError("User not found");
     }
-
-    await db.upsertUser({
-      openId: user.openId,
-      lastSignedIn: signedInAt,
-    });
 
     return user;
   }
