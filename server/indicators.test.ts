@@ -172,20 +172,20 @@ describe('买卖动能', () => {
 describe('综合评分', () => {
   it('加权计算正确', () => {
     // 梯子40% + CD30% + 缠论20% + 动能10%
-    const result = calculateTotalScore('AAPL', 100, 100, 100, 100, 150);
+    const result = calculateTotalScore('AAPL', 100, 100, 100, 100, 100, 150);
     expect(result.totalScore).toBeCloseTo(100, 1);
     expect(result.symbol).toBe('AAPL');
     expect(result.price).toBe(150);
   });
 
   it('零分情况', () => {
-    const result = calculateTotalScore('TSLA', 0, 0, 0, 0, 200);
+    const result = calculateTotalScore('TSLA', 0, 0, 0, 0, 0, 200);
     expect(result.totalScore).toBe(0);
     expect(result.reasons).toHaveLength(0);
   });
 
   it('高分时有理由说明', () => {
-    const result = calculateTotalScore('NVDA', 80, 80, 80, 80, 500);
+    const result = calculateTotalScore('NVDA', 80, 80, 80, 80, 80, 500);
     expect(result.reasons.length).toBeGreaterThan(0);
   });
 
@@ -195,7 +195,8 @@ describe('综合评分', () => {
       const c = Math.random() * 100;
       const ch = Math.random() * 100;
       const m = Math.random() * 100;
-      const result = calculateTotalScore('TEST', l, c, ch, m, 100);
+      const a = Math.random() * 100;
+      const result = calculateTotalScore('TEST', l, c, ch, m, a, 100);
       expect(result.totalScore).toBeGreaterThanOrEqual(0);
       expect(result.totalScore).toBeLessThanOrEqual(100);
     }

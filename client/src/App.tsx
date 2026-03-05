@@ -14,6 +14,7 @@ import Register from "./pages/Register";
 import ChangePassword from "./pages/ChangePassword";
 import SignalScanner from "./pages/SignalScanner";
 import BacktestCompare from "./pages/BacktestCompare";
+import TestLab from "./pages/TestLab";
 
 function Router() {
   return (
@@ -28,6 +29,7 @@ function Router() {
       <Route path="/stocks" component={StockPool} />
       <Route path="/signals" component={SignalScanner} />
       <Route path="/compare" component={BacktestCompare} />
+      <Route path="/test" component={TestLab} />
       <Route path="/404" component={NotFound} />
       <Route component={NotFound} />
     </Switch>
