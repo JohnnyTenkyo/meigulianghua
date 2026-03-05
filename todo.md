@@ -107,3 +107,9 @@
 - [x] 修复总收益金额计算错误（使用数据库存储的真实 totalReturnAmount）
 - [x] 回测报告顶部清晰展示：初始金额、期末资金、总收益金额、收益率
 - [x] 历史存档页展示：初始金额、期末资金、收益率
+
+## Bug修复 v6
+- [x] 修复登录成功但实际未登录（trust proxy + window.location.href）
+- [x] 修复今日高分股无法加载（后端内存缓存1h，预热5s）
+- [x] 添加高分股缓存机制（后端1h内存缓存+前端30min缓存）
+- [x] 修复登录后 insertBefore DOM 错误（改用 window.location.href 整页跳转）

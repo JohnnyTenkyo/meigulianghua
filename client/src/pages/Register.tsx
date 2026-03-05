@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useLocation } from 'wouter';
+import { Link } from 'wouter';
 import { trpc } from '@/lib/trpc';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,19 +8,17 @@ import { toast } from 'sonner';
 import { BarChart2, Eye, EyeOff, UserPlus, Loader2 } from 'lucide-react';
 
 export default function Register() {
-  const [, setLocation] = useLocation();
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPwd, setConfirmPwd] = useState('');
   const [showPwd, setShowPwd] = useState(false);
 
-  const utils = trpc.useUtils();
   const registerMutation = trpc.auth.register.useMutation({
     onSuccess: async () => {
-      await utils.auth.me.invalidate();
       toast.success('注册成功！欢迎使用美股量化回测系统');
-      setLocation('/');
+      // 使用整页跳转避免 React DOM insertBefore 错误
+      window.location.href = '/';
     },
     onError: (err) => {
       toast.error(err.message || '注册失败，请重试');

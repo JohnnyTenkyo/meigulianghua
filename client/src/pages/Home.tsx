@@ -35,15 +35,18 @@ export default function Home() {
   // 股票池总数
   const countQuery = trpc.stocks.count.useQuery({ marketCapFilter: 'all' });
 
-  // 首页 Top10 推荐（仅扫描大市值，速度快）
-  const topStocksQuery = trpc.home.topStocks.useQuery(undefined, {
-    staleTime: 5 * 60 * 1000, // 5分钟缓存
-    retry: 1,
-  });
-
+   // 首页 Top10 推荐（仅扫描大市値，速度快）
+  const [forceRefresh, setForceRefresh] = useState(false);
+  const topStocksQuery = trpc.home.topStocks.useQuery(
+    { forceRefresh },
+    {
+      staleTime: 30 * 60 * 1000, // 30分钟前端缓存（后端已有 1h 缓存）
+      retry: 1,
+    }
+  );
   const handleRefresh = () => {
-    setRefreshKey(k => k + 1);
-    topStocksQuery.refetch();
+    setForceRefresh(true);
+    topStocksQuery.refetch().finally(() => setForceRefresh(false));
   };
 
   const topStocks = topStocksQuery.data?.stocks ?? [];
@@ -118,7 +121,12 @@ export default function Home() {
               基于实时指标评分，自动筛选市值100亿+高分股票
               {topStocksQuery.data && (
                 <span className="ml-2">
-                  · 已扫描 {topStocksQuery.data.totalScanned} 只 · 耗时 {(topStocksQuery.data.scanTime / 1000).toFixed(1)}s
+                  · 已扫描 {topStocksQuery.data.totalScanned} 只
+                  {topStocksQuery.data.cachedAt ? (
+                    <span className="ml-1 text-primary/60">· 缓存于 {new Date(topStocksQuery.data.cachedAt).toLocaleTimeString('zh-CN', {hour: '2-digit', minute: '2-digit'})}</span>
+                  ) : (
+                    <span>· 耗时 {(topStocksQuery.data.scanTime / 1000).toFixed(1)}s</span>
+                  )}
                 </span>
               )}
             </p>

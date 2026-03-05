@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useLocation } from 'wouter';
+import { Link } from 'wouter';
 import { trpc } from '@/lib/trpc';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,17 +8,16 @@ import { toast } from 'sonner';
 import { BarChart2, Eye, EyeOff, LogIn, Loader2 } from 'lucide-react';
 
 export default function Login() {
-  const [, setLocation] = useLocation();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
 
-  const utils = trpc.useUtils();
   const loginMutation = trpc.auth.login.useMutation({
     onSuccess: async () => {
-      await utils.auth.me.invalidate();
       toast.success('登录成功！');
-      setLocation('/');
+      // 使用整页跳转而非 SPA 路由，避免 auth.me invalidate 与路由切换
+      // 同时触发导致的 React DOM insertBefore 错误
+      window.location.href = '/';
     },
     onError: (err) => {
       toast.error(err.message || '登录失败，请检查用户名和密码');

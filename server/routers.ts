@@ -17,7 +17,37 @@ import bcrypt from 'bcryptjs';
 import { SignJWT, jwtVerify } from 'jose';
 import { ENV } from './_core/env';
 
-// ===== JWT 工具 =====
+// ===== 首页高分股缓存（内存，1小时有效）=====
+const TOP_STOCKS_CACHE_TTL = 60 * 60 * 1000; // 1 hour
+let topStocksCache: {
+  data: { stocks: any[]; totalScanned: number; scanTime: number; cachedAt: number };
+  fetchedAt: number;
+} | null = null;
+let topStocksFetching = false;
+
+async function refreshTopStocksCache() {
+  if (topStocksFetching) return;
+  topStocksFetching = true;
+  try {
+    const result = await scanSignals({ marketCapFilter: '100b', buyThreshold: 50, sellThreshold: 30 });
+    const allSignals = [...result.buySignals, ...result.watchSignals]
+      .sort((a, b) => b.totalScore - a.totalScore)
+      .slice(0, 10);
+    topStocksCache = {
+      data: { stocks: allSignals, totalScanned: result.totalScanned, scanTime: result.scanTime, cachedAt: Date.now() },
+      fetchedAt: Date.now(),
+    };
+  } catch (e) {
+    console.error('[topStocks cache] refresh failed:', e);
+  } finally {
+    topStocksFetching = false;
+  }
+}
+
+// 预热缓存：服务器启动后延迟 5s 开始预载
+setTimeout(() => { refreshTopStocksCache().catch(() => {}); }, 5000);
+
+// ===== JWT 工具 ======
 const SESSION_SECRET = new TextEncoder().encode(ENV.cookieSecret || 'fallback-secret-key-change-in-prod');
 
 async function signToken(userId: number, username: string): Promise<string> {
@@ -371,22 +401,25 @@ export const appRouter = router({
   // ===== 首页 Top10 推荐（快速扫描，仅扫大市值股票） =====
   home: router({
     topStocks: publicProcedure
-      .query(async () => {
-        // 仅扫描市值 100亿+ 的股票，取 Top10 高分，速度较快
-        const result = await scanSignals({
-          marketCapFilter: '100b',
-          buyThreshold: 50,
-          sellThreshold: 30,
-        });
-        // 合并买入+观察信号，按评分排序，取前10
-        const allSignals = [...result.buySignals, ...result.watchSignals]
-          .sort((a, b) => b.totalScore - a.totalScore)
-          .slice(0, 10);
-        return {
-          stocks: allSignals,
-          totalScanned: result.totalScanned,
-          scanTime: result.scanTime,
-        };
+      .input(z.object({ forceRefresh: z.boolean().optional() }).optional())
+      .query(async ({ input }) => {
+        const forceRefresh = input?.forceRefresh ?? false;
+        const now = Date.now();
+        const cacheExpired = !topStocksCache || (now - topStocksCache.fetchedAt) > TOP_STOCKS_CACHE_TTL;
+
+        if (forceRefresh || cacheExpired) {
+          // 强制刷新或缓存失效：同步等待结果
+          await refreshTopStocksCache();
+        } else if (!topStocksFetching && (now - topStocksCache!.fetchedAt) > TOP_STOCKS_CACHE_TTL / 2) {
+          // 缓存超过半个小时：后台异步更新，本次请求仍返回旧缓存
+          refreshTopStocksCache().catch(() => {});
+        }
+
+        if (topStocksCache) {
+          return topStocksCache.data;
+        }
+        // 缓存为空且刷新失败，返回空结果
+        return { stocks: [], totalScanned: 0, scanTime: 0, cachedAt: 0 };
       }),
   }),
   // ===== 今日信号扫描 =====
