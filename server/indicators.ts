@@ -52,6 +52,24 @@ export function calculateMACD(candles: Candle[], fast = 12, slow = 26, signal = 
   return { diff, dea, macd };
 }
 
+export function calculateRSI(candles: Candle[], period = 14): number[] {
+  if (candles.length === 0) return [];
+  const closes = candles.map(c => c.close);
+  const out = new Array(closes.length).fill(50);
+  for (let i = period; i < closes.length; i++) {
+    let gains = 0;
+    let losses = 0;
+    for (let j = i - period + 1; j <= i; j++) {
+      const diff = closes[j] - closes[j - 1];
+      if (diff >= 0) gains += diff;
+      else losses -= diff;
+    }
+    const rs = losses === 0 ? 100 : gains / losses;
+    out[i] = 100 - (100 / (1 + rs));
+  }
+  return out;
+}
+
 // ============ 指标1: 梯子穿越 ============
 // 蓝色梯子 = EMA(High,24) / EMA(Low,23)
 // 黄色梯子 = EMA(High,89) / EMA(Low,90)
@@ -456,6 +474,29 @@ export function scoreMomentum(
   return weight > 0 ? Math.min(score / weight, 100) : 0;
 }
 
+// ============ 指标5: 自适应趋势强度 (ATR) ============
+// 通过 EMA 趋势 + RSI 动量 + 20 日突破构成复合趋势评分
+export function checkAdaptiveTrendSignal(candles: Candle[]): number {
+  if (candles.length < 55) return 0;
+  const closes = candles.map(c => c.close);
+  const ema20 = ema(closes, 20);
+  const ema50 = ema(closes, 50);
+  const rsi14 = calculateRSI(candles, 14);
+  const i = candles.length - 1;
+
+  let score = 0;
+  if (closes[i] > ema50[i]) score += 20;
+  if (ema20[i] > ema50[i]) score += 30;
+  if (rsi14[i] >= 55 && rsi14[i - 1] < 55) score += 30;
+  else if (rsi14[i] > 52) score += 15;
+
+  const lookback = closes.slice(Math.max(0, i - 20), i);
+  const prevHigh = lookback.length > 0 ? Math.max(...lookback) : closes[i];
+  if (closes[i] > prevHigh) score += 20;
+
+  return Math.min(score, 100);
+}
+
 // ============ 综合评分 ============
 
 export interface ScoreResult {
@@ -465,6 +506,7 @@ export interface ScoreResult {
   cdScore: number;
   chanLunScore: number;
   momentumScore: number;
+  adaptiveTrendScore: number;
   price: number;
   reasons: string[];
   signalDetails: {
@@ -484,11 +526,12 @@ export function calculateTotalScore(
   cdScore: number,
   chanLunScore: number,
   momentumScore: number,
+  adaptiveTrendScore: number,
   price: number,
   signalDetails?: ScoreResult['signalDetails']
 ): ScoreResult {
-  // 加权: 梯子40% + CD30% + 缠论20% + 动能10%
-  const totalScore = ladderScore * 0.4 + cdScore * 0.3 + chanLunScore * 0.2 + momentumScore * 0.1;
+  // 加权: 梯子30% + CD25% + 缠论20% + 动能10% + 自适应趋势15%
+  const totalScore = ladderScore * 0.3 + cdScore * 0.25 + chanLunScore * 0.2 + momentumScore * 0.1 + adaptiveTrendScore * 0.15;
   const reasons: string[] = [];
   if (ladderScore >= 80) reasons.push('蓝梯突破黄梯（金叉）');
   else if (ladderScore >= 60) reasons.push('蓝梯在黄梯上方');
@@ -497,6 +540,7 @@ export function calculateTotalScore(
   else if (chanLunScore >= 45) reasons.push('缠论底背离');
   if (momentumScore >= 80) reasons.push('黄线上穿绿线');
   else if (momentumScore >= 40) reasons.push('买入动能偏强');
+  if (adaptiveTrendScore >= 70) reasons.push('自适应趋势共振');
 
   return {
     symbol,
@@ -505,6 +549,7 @@ export function calculateTotalScore(
     cdScore,
     chanLunScore,
     momentumScore,
+    adaptiveTrendScore,
     price,
     reasons,
     signalDetails: signalDetails ?? {

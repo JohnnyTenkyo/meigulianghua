@@ -5,7 +5,7 @@
 
 import { UNIQUE_STOCK_POOL, filterByMarketCap, type MarketCapFilter } from '../shared/stockPool';
 import {
-  scoreLadder, scoreCDSignal, scoreChanLun, scoreMomentum, calculateTotalScore,
+  scoreLadder, scoreCDSignal, scoreChanLun, scoreMomentum, checkAdaptiveTrendSignal, calculateTotalScore,
   type Candle, type ScoreResult
 } from './indicators';
 import { fetchHistoricalCandles, sleep } from './yahooFinance';
@@ -26,6 +26,7 @@ export interface SignalResult {
   cdScore: number;
   chanLunScore: number;
   momentumScore: number;
+  adaptiveTrendScore: number;
   signal: 'buy' | 'sell' | 'watch' | 'neutral';
   reasons: string[];
   scannedAt: string;
@@ -86,9 +87,10 @@ export async function scanSignals(config: SignalScanConfig): Promise<ScanResult>
         const cdScore = scoreCDSignal(dailyCandles, [], pseudo4h, pseudo2h);
         const chanLunScore = scoreChanLun(dailyCandles, []);
         const momentumScore = scoreMomentum([], [], dailyCandles);
+        const adaptiveTrendScore = checkAdaptiveTrendSignal(dailyCandles);
 
         const scoreResult = calculateTotalScore(
-          stock.symbol, ladderScore, cdScore, chanLunScore, momentumScore, price
+          stock.symbol, ladderScore, cdScore, chanLunScore, momentumScore, adaptiveTrendScore, price
         );
 
         let signal: SignalResult['signal'] = 'neutral';
@@ -110,6 +112,7 @@ export async function scanSignals(config: SignalScanConfig): Promise<ScanResult>
           cdScore: scoreResult.cdScore,
           chanLunScore: scoreResult.chanLunScore,
           momentumScore: scoreResult.momentumScore,
+          adaptiveTrendScore: scoreResult.adaptiveTrendScore,
           signal,
           reasons: scoreResult.reasons,
           scannedAt: new Date().toISOString(),

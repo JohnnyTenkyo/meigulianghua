@@ -12,7 +12,7 @@ import { backtestJobs, backtestTrades } from '../drizzle/schema';
 import { eq } from 'drizzle-orm';
 import { UNIQUE_STOCK_POOL, filterByMarketCap, type MarketCapFilter } from '../shared/stockPool';
 import {
-  scoreLadder, scoreCDSignal, scoreChanLun, scoreMomentum, calculateTotalScore,
+  scoreLadder, scoreCDSignal, scoreChanLun, scoreMomentum, checkAdaptiveTrendSignal, calculateTotalScore,
   type Candle, type ScoreResult
 } from './indicators';
 import { fetchHistoricalCandles, fetchDailyPrices, fetchTradingDays, sleep } from './yahooFinance';
@@ -162,8 +162,9 @@ function calculateScoreFromDaily(
 
   // 动能评分
   const momentumScore = scoreMomentum(subHourCandles30m, subHourCandles1h, dailyCandles);
+  const adaptiveTrendScore = checkAdaptiveTrendSignal(dailyCandles);
 
-  return calculateTotalScore(symbol, ladderScore, cdScore, chanLunScore, momentumScore, price);
+  return calculateTotalScore(symbol, ladderScore, cdScore, chanLunScore, momentumScore, adaptiveTrendScore, price);
 }
 
 /**
@@ -410,7 +411,7 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
           cash -= (investAmount + buyFees.total);
 
           // 构建详细买入原因
-          const scoreBreakdown = `综合评分 ${scoreResult.totalScore.toFixed(1)} 分（梗子 ${scoreResult.ladderScore.toFixed(0)}分 + CD ${scoreResult.cdScore.toFixed(0)}分 + 缠论 ${scoreResult.chanLunScore.toFixed(0)}分 + 动能 ${scoreResult.momentumScore.toFixed(0)}分）`;
+          const scoreBreakdown = `综合评分 ${scoreResult.totalScore.toFixed(1)} 分（梯子 ${scoreResult.ladderScore.toFixed(0)}分 + CD ${scoreResult.cdScore.toFixed(0)}分 + 缠论 ${scoreResult.chanLunScore.toFixed(0)}分 + 动能 ${scoreResult.momentumScore.toFixed(0)}分 + ATR ${scoreResult.adaptiveTrendScore.toFixed(0)}分）`;
           const signalDetails = scoreResult.reasons.length > 0
             ? `信号：${scoreResult.reasons.join('、')}`
             : '各项指标共同确认';
