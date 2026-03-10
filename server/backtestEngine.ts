@@ -110,6 +110,28 @@ export const STRATEGY_PRESETS = {
   custom: { buy: 60, sell: 40 },
 };
 
+export function getAffordableInvestAmount(
+  targetInvestAmount: number,
+  cash: number,
+  price: number,
+): number {
+  const safeTarget = Math.max(0, Math.min(targetInvestAmount, cash));
+  if (safeTarget <= 0 || price <= 0) return 0;
+
+  // 预留手续费缓冲，避免 100% 仓位因手续费导致无法成交
+  let investAmount = Math.min(safeTarget, cash * 0.995);
+
+  // 如果加上费用仍超过现金，则逐步收缩仓位
+  for (let i = 0; i < 4; i++) {
+    const quantity = investAmount / price;
+    const fees = calculateTradingFees(quantity, investAmount).total;
+    if (investAmount + fees <= cash) return investAmount;
+    investAmount = Math.max(0, cash - fees - 0.01);
+  }
+
+  return 0;
+}
+
 // ============ 指标计算（日线模式）============
 
 /**
@@ -401,12 +423,14 @@ export async function runBacktest(config: BacktestConfig): Promise<BacktestResul
         const toBuy = candidates.slice(0, slotsAvailable);
 
         for (const scoreResult of toBuy) {
-          const investAmount = portfolioValue * (config.positionSize / 100);
-          if (investAmount > cash * 0.99 || investAmount < 100) continue;
+          const targetInvestAmount = portfolioValue * (config.positionSize / 100);
+          const investAmount = getAffordableInvestAmount(targetInvestAmount, cash, scoreResult.price);
+          if (investAmount < 100) continue;
 
           const quantity = investAmount / scoreResult.price;
           // 计算买入费率
           const buyFees = calculateTradingFees(quantity, investAmount);
+          if (investAmount + buyFees.total > cash) continue;
           cash -= (investAmount + buyFees.total);
 
           // 构建详细买入原因
